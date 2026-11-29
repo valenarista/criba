@@ -187,12 +187,37 @@ patrones son relativos a la raíz del repo o absolutos, con variables y globs.
   medio), 4) lo que se recupera fuera de Criba (Docker, WSL, herramientas de Windows).
 - El Markdown tiene el mismo contenido, con el motivo principal como última columna.
 
-## 6. Mensajes para agentes (fase 4)
+## 6. Mensajes para agentes (`criba handoff` y `criba import`)
 
-Detección de Claude Code (CLAUDE.md o `~/.claude/projects/<ruta codificada>`) y de Codex
-(AGENTS.md o sesiones en `~/.codex/sessions` con ese `cwd`). El mensaje pide una revisión final
-sin borrar nada; la respuesta viene en un bloque ```` ```criba-veredicto ```` con JSON que
-`criba import` valida (lote, ids, ruta y motivo).
+- `criba handoff` usa el último análisis (o `--analysis N`) y escribe un mensaje por repo en
+  `%LOCALAPPDATA%\criba\handoff\<lote>.md`. Por defecto incluye lo que Criba propone borrar o
+  mover; `--include-kept` suma lo que conserva desde 50 MiB (por ejemplo, para que el agente
+  opine sobre evidencia). `--print` y `--copy` (portapapeles) sirven con un solo repo
+  (`--group`). `--list` muestra los lotes y cuántos veredictos volvieron.
+- Agente: Claude Code por CLAUDE.md o `~/.claude/projects/<ruta codificada>`; Codex por
+  AGENTS.md o sesiones en `~/.codex/sessions` con ese `cwd`. Si hay dos, va al que trabajó más
+  recientemente.
+- El mensaje explica el contexto (repo, worktrees con su estado, carpetas externas, espacio
+  libre, qué comprobó Criba y qué no puede ver), las lecciones de limpiezas anteriores, cada
+  candidato con su evidencia y las cuatro comprobaciones: referencias, trabajo activo,
+  worktrees y evidencia. Prohíbe borrar o modificar y sugiere solo comandos de lectura.
+- La respuesta termina en un bloque que el mensaje ya trae armado con `id` y `ruta`:
+
+  ```criba-veredicto
+  { "criba": 1, "lote": "20261129-1959-app-7062", "repo": "C:\\repos\\app",
+    "items": [ { "id": "c5f1fbcce", "ruta": "C:\\repos\\app\\dist", "veredicto": "conservar",
+                 "motivo": "scripts/deploy.ps1:4 copia dist", "comprobado": ["referencias"] } ] }
+  ```
+
+- `criba import <archivo>` (o `--clipboard`, o entrada estándar) busca esos bloques (acepta
+  también un bloque ```` ```json ```` con `lote` e `items`), y valida: lote existente, repo,
+  ids del lote, ruta idéntica, veredicto `borrar`/`conservar`/`dudoso`, motivo no vacío. Un
+  error rechaza el bloque entero. Avisa si faltan comprobaciones, si faltan ítems (quedan
+  pendientes) y si el agente contradice a Criba: un «borrar» sobre algo protegido queda
+  registrado pero no habilita el borrado; un «conservar» o «dudoso» sobre una propuesta de
+  Criba exige una confirmación reforzada en `criba delete`.
+- Los ids de candidato son estables para la misma ruta y regla, así un veredicto sigue valiendo
+  en análisis posteriores.
 
 ## 7. Borrado con aprobación (fase 6)
 

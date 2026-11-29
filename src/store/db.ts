@@ -115,7 +115,55 @@ const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (analysis_id, cid)
   ) WITHOUT ROWID;
   `,
+  `
+  CREATE TABLE handoffs (
+    lote TEXT PRIMARY KEY,
+    analysis_id INTEGER NOT NULL,
+    group_key TEXT NOT NULL,
+    repo_root TEXT,
+    agent TEXT,
+    created_at INTEGER NOT NULL,
+    file TEXT,
+    items_json TEXT NOT NULL
+  );
+  CREATE TABLE verdicts (
+    lote TEXT NOT NULL,
+    cid TEXT NOT NULL,
+    path TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    checks_json TEXT,
+    imported_at INTEGER NOT NULL,
+    source TEXT,
+    PRIMARY KEY (lote, cid)
+  ) WITHOUT ROWID;
+  CREATE INDEX verdicts_cid ON verdicts (cid, imported_at);
+  `,
 ];
+
+export type Verdict = 'borrar' | 'conservar' | 'dudoso';
+
+export interface HandoffRow {
+  lote: string;
+  analysisId: number;
+  groupKey: string;
+  repoRoot: string | null;
+  agent: string | null;
+  createdAt: number;
+  file: string | null;
+  items: Array<{ id: string; path: string }>;
+}
+
+export interface VerdictRow {
+  lote: string;
+  cid: string;
+  path: string;
+  verdict: Verdict;
+  reason: string;
+  checks: string[];
+  importedAt: number;
+  source: string | null;
+}
 
 export type SnapshotStatus = 'running' | 'complete' | 'aborted' | 'failed';
 
@@ -538,6 +586,90 @@ export class Store {
         : this.db.prepare('SELECT id FROM analyses WHERE snapshot_id = ? ORDER BY id DESC LIMIT 1').get(snapshotId)
     ) as Row | undefined;
     return row ? this.getAnalysis(num(row.id)) : undefined;
+  }
+
+  saveHandoff(handoff: HandoffRow): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO handoffs (lote, analysis_id, group_key, repo_root, agent, created_at, file, items_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        handoff.lote,
+        handoff.analysisId,
+        handoff.groupKey,
+        handoff.repoRoot,
+        handoff.agent,
+        handoff.createdAt,
+        handoff.file,
+        JSON.stringify(handoff.items),
+      );
+  }
+
+  private toHandoff(row: Row): HandoffRow {
+    return {
+      lote: String(row.lote),
+      analysisId: num(row.analysis_id),
+      groupKey: String(row.group_key),
+      repoRoot: row.repo_root === null ? null : String(row.repo_root),
+      agent: row.agent === null ? null : String(row.agent),
+      createdAt: num(row.created_at),
+      file: row.file === null ? null : String(row.file),
+      items: JSON.parse(String(row.items_json)) as HandoffRow['items'],
+    };
+  }
+
+  getHandoff(lote: string): HandoffRow | undefined {
+    const row = this.db.prepare('SELECT * FROM handoffs WHERE lote = ?').get(lote) as Row | undefined;
+    return row ? this.toHandoff(row) : undefined;
+  }
+
+  listHandoffs(): HandoffRow[] {
+    return (this.db.prepare('SELECT * FROM handoffs ORDER BY created_at DESC').all() as Row[]).map((row) => this.toHandoff(row));
+  }
+
+  saveVerdicts(verdicts: VerdictRow[]): void {
+    this.transaction(() => {
+      const insert = this.db.prepare(
+        `INSERT OR REPLACE INTO verdicts (lote, cid, path, verdict, reason, checks_json, imported_at, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const verdict of verdicts) {
+        insert.run(
+          verdict.lote,
+          verdict.cid,
+          verdict.path,
+          verdict.verdict,
+          verdict.reason,
+          JSON.stringify(verdict.checks),
+          verdict.importedAt,
+          verdict.source,
+        );
+      }
+    });
+  }
+
+  private toVerdict(row: Row): VerdictRow {
+    return {
+      lote: String(row.lote),
+      cid: String(row.cid),
+      path: String(row.path),
+      verdict: String(row.verdict) as Verdict,
+      reason: String(row.reason),
+      checks: parseJson<string[]>(row.checks_json) ?? [],
+      importedAt: num(row.imported_at),
+      source: row.source === null ? null : String(row.source),
+    };
+  }
+
+  verdictsFor(lote: string): VerdictRow[] {
+    return (this.db.prepare('SELECT * FROM verdicts WHERE lote = ?').all(lote) as Row[]).map((row) => this.toVerdict(row));
+  }
+
+  /** Último veredicto importado para un candidato (los ids son estables entre análisis). */
+  latestVerdict(cid: string): VerdictRow | undefined {
+    const row = this.db.prepare('SELECT * FROM verdicts WHERE cid = ? ORDER BY imported_at DESC LIMIT 1').get(cid) as Row | undefined;
+    return row ? this.toVerdict(row) : undefined;
   }
 
   deleteSnapshot(id: number): void {

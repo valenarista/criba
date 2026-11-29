@@ -4,6 +4,7 @@ import { ANALYZE_HELP, analyzeCommand } from './commands/analyze.ts';
 import { ERRORS_HELP, errorsCommand, SNAPSHOTS_HELP, snapshotsCommand, TOP_HELP, topCommand } from './commands/browse.ts';
 import { UsageError } from './commands/common.ts';
 import { DIFF_HELP, diffCommand } from './commands/diff.ts';
+import { HANDOFF_HELP, handoffCommand, IMPORT_HELP, importCommand } from './commands/handoff.ts';
 import { REPORT_HELP, reportCommand } from './commands/report.ts';
 import { SCAN_HELP, scanCommand } from './commands/scan.ts';
 
@@ -17,6 +18,8 @@ const COMMANDS: Record<string, Command> = {
   errors: { run: errorsCommand, help: ERRORS_HELP, summary: 'rutas que no se pudieron leer' },
   analyze: { run: analyzeCommand, help: ANALYZE_HELP, summary: 'agrupar por repositorio y clasificar candidatos' },
   report: { run: reportCommand, help: REPORT_HELP, summary: 'informe en HTML y Markdown' },
+  handoff: { run: handoffCommand, help: HANDOFF_HELP, summary: 'mensaje para el agente de cada repo' },
+  import: { run: importCommand, help: IMPORT_HELP, summary: 'importar los veredictos de los agentes' },
 };
 
 function generalHelp(): string {
@@ -29,7 +32,7 @@ function generalHelp(): string {
     '',
     ...lines,
     '',
-    'Próximamente: handoff, import, delete.',
+    'Próximamente: delete.',
     'Ayuda de un comando: criba <comando> --help',
   ].join('\n');
 }
