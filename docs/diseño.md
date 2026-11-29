@@ -164,11 +164,28 @@ Condiciones de `when` (se combinan con Y): `inactive_days`, `older_than_days`,
 `branch_merged`, `copy_matches` (SHA-256 de cada archivo de origen contra las copias). Los
 patrones son relativos a la raíz del repo o absolutos, con variables y globs.
 
-## 5. Informe (fase 3)
+## 5. Informe (`criba report`)
 
-HTML autocontenido (sin recursos externos, ordenable y filtrable) y Markdown, agrupado por repo
-y ordenado por espacio recuperable. Incluye cambios desde la última foto, zonas que requieren
-administrador con su herramienta de Windows, total de bajo riesgo y orden propuesto.
+- Analiza de nuevo la última foto (o usa `--analysis N`) y guarda dos archivos en
+  `%LOCALAPPDATA%\criba\informes\`: `informe-<fecha>-foto<N>.html` y `.md`. `--open` abre el HTML.
+- **HTML autocontenido:** CSS y JS en línea, sin fuentes ni scripts externos; modo claro y
+  oscuro según el sistema. Filtros por riesgo y acción, búsqueda, columnas ordenables y
+  grupos plegables. Lo que se conserva y mide menos de 50 MiB queda oculto hasta pedirlo.
+- Arriba: libre ahora, bajo riesgo, riesgo medio y espacio no explicado (con su cambio desde
+  la foto anterior).
+- Un bloque por repositorio (y «Sistema y usuario» al final) con raíz, agentes detectados,
+  `.criba.yml`, worktrees con su estado y carpetas externas. Tabla ordenada por espacio
+  recuperable: ruta, tamaño, última modificación, qué es (con el comando oficial), si se
+  regenera, riesgo, copia o evidencia y acción sugerida. Los motivos van debajo de la ruta: el
+  principal a la vista y el resto desplegable.
+- Después: qué creció desde la foto anterior, zonas que requieren administrador (WinSxS,
+  puntos de restauración, pagefile, hiberfil, restos de actualizaciones, temporales del
+  sistema, almacenamiento reservado) con su tamaño cuando se puede medir y la herramienta de
+  Windows, y la cuenta del espacio no explicado.
+- **Al final:** total de bajo riesgo y orden propuesto: 1) comandos oficiales de bajo riesgo,
+  2) borrar con aprobación ítem por ítem, 3) revisar con el agente de cada repo (riesgo
+  medio), 4) lo que se recupera fuera de Criba (Docker, WSL, herramientas de Windows).
+- El Markdown tiene el mismo contenido, con el motivo principal como última columna.
 
 ## 6. Mensajes para agentes (fase 4)
 

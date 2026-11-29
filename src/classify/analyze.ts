@@ -1089,14 +1089,16 @@ function summarizeGroup(
   const evidence: string[] = [];
   let claude = false;
   let codex = false;
+  let claudeFiles = 0;
+  let agentsFiles = 0;
   for (const member of group.members) {
     if (fs.existsSync(path.join(member.root, 'CLAUDE.md'))) {
       claude = true;
-      evidence.push(`CLAUDE.md en ${member.root}`);
+      claudeFiles++;
     }
     if (fs.existsSync(path.join(member.root, 'AGENTS.md'))) {
       codex = true;
-      evidence.push(`AGENTS.md en ${member.root}`);
+      agentsFiles++;
     }
     const info = agentInfoFor(member.root, activity);
     if (info.claude) {
@@ -1108,6 +1110,9 @@ function summarizeGroup(
       codexLast = Math.max(codexLast, info.codex.lastActivity);
     }
   }
+  const where = (count: number): string => (count === 1 ? 'en 1 raíz' : `en ${count} raíces (repo y worktrees)`);
+  if (claudeFiles > 0) evidence.push(`CLAUDE.md ${where(claudeFiles)}`);
+  if (agentsFiles > 0) evidence.push(`AGENTS.md ${where(agentsFiles)}`);
   if (claudeLast > 0) evidence.push(`sesiones de Claude Code (última ${formatDate(claudeLast)})`);
   if (codexLast > 0) evidence.push(`sesiones de Codex (última ${formatDate(codexLast)})`);
   return {

@@ -4,6 +4,7 @@ import { ANALYZE_HELP, analyzeCommand } from './commands/analyze.ts';
 import { ERRORS_HELP, errorsCommand, SNAPSHOTS_HELP, snapshotsCommand, TOP_HELP, topCommand } from './commands/browse.ts';
 import { UsageError } from './commands/common.ts';
 import { DIFF_HELP, diffCommand } from './commands/diff.ts';
+import { REPORT_HELP, reportCommand } from './commands/report.ts';
 import { SCAN_HELP, scanCommand } from './commands/scan.ts';
 
 type Command = { run: (args: string[], io: Io) => Promise<number>; help: string; summary: string };
@@ -15,6 +16,7 @@ const COMMANDS: Record<string, Command> = {
   top: { run: topCommand, help: TOP_HELP, summary: 'lo más grande dentro de una ruta' },
   errors: { run: errorsCommand, help: ERRORS_HELP, summary: 'rutas que no se pudieron leer' },
   analyze: { run: analyzeCommand, help: ANALYZE_HELP, summary: 'agrupar por repositorio y clasificar candidatos' },
+  report: { run: reportCommand, help: REPORT_HELP, summary: 'informe en HTML y Markdown' },
 };
 
 function generalHelp(): string {
@@ -27,7 +29,7 @@ function generalHelp(): string {
     '',
     ...lines,
     '',
-    'Próximamente: report, handoff, import, delete.',
+    'Próximamente: handoff, import, delete.',
     'Ayuda de un comando: criba <comando> --help',
   ].join('\n');
 }

@@ -26,6 +26,7 @@ criba top C:\Users\ana         # lo más grande dentro de una ruta
 criba diff                     # qué cambió entre las dos últimas fotos
 criba errors                   # rutas que no se pudieron leer
 criba analyze                  # agrupa por repositorio y clasifica qué se puede recuperar
+criba report --open            # informe en HTML y Markdown, y lo abre en el navegador
 ```
 
 Cada proyecto puede tener un `.criba.yml` en su raíz que declara qué es evidencia, qué es
