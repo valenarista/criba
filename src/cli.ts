@@ -1,5 +1,6 @@
 // Punto de entrada de la CLI.
 import { consoleIo, type Io } from './cli/io.ts';
+import { ANALYZE_HELP, analyzeCommand } from './commands/analyze.ts';
 import { ERRORS_HELP, errorsCommand, SNAPSHOTS_HELP, snapshotsCommand, TOP_HELP, topCommand } from './commands/browse.ts';
 import { UsageError } from './commands/common.ts';
 import { DIFF_HELP, diffCommand } from './commands/diff.ts';
@@ -13,6 +14,7 @@ const COMMANDS: Record<string, Command> = {
   snapshots: { run: snapshotsCommand, help: SNAPSHOTS_HELP, summary: 'listar las fotos guardadas' },
   top: { run: topCommand, help: TOP_HELP, summary: 'lo más grande dentro de una ruta' },
   errors: { run: errorsCommand, help: ERRORS_HELP, summary: 'rutas que no se pudieron leer' },
+  analyze: { run: analyzeCommand, help: ANALYZE_HELP, summary: 'agrupar por repositorio y clasificar candidatos' },
 };
 
 function generalHelp(): string {

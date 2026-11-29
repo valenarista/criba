@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import type { Analysis } from '../classify/types.ts';
 import type { SystemFile } from '../scan/volume.ts';
 import type { DirRecord, GitMarkerRecord, LargeFileRecord, LinkRecord, ScanErrorRecord, ScanSink } from '../scan/types.ts';
 import { childPath, normalizePath, splitComponents } from '../util/paths.ts';
@@ -94,6 +95,25 @@ const MIGRATIONS: readonly string[] = [
     code TEXT NOT NULL
   );
   CREATE INDEX scan_errors_snapshot ON scan_errors (snapshot_id);
+  `,
+  `
+  CREATE TABLE analyses (
+    id INTEGER PRIMARY KEY,
+    snapshot_id INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    data_json TEXT NOT NULL
+  );
+  CREATE TABLE candidates (
+    analysis_id INTEGER NOT NULL,
+    cid TEXT NOT NULL,
+    path TEXT NOT NULL,
+    group_key TEXT NOT NULL,
+    risk TEXT NOT NULL,
+    action TEXT NOT NULL,
+    freeable INTEGER NOT NULL,
+    data_json TEXT NOT NULL,
+    PRIMARY KEY (analysis_id, cid)
+  ) WITHOUT ROWID;
   `,
 ];
 
@@ -477,11 +497,56 @@ export class Store {
     return rows.map((row) => ({ path: String(row.path), op: String(row.op), code: String(row.code) }));
   }
 
+  saveAnalysis(analysis: Analysis): number {
+    return this.transaction(() => {
+      const { candidates, ...rest } = analysis;
+      const row = this.db
+        .prepare('INSERT INTO analyses (snapshot_id, created_at, data_json) VALUES (?, ?, ?) RETURNING id')
+        .get(analysis.snapshotId, analysis.createdAt, JSON.stringify({ ...rest, id: null })) as Row;
+      const id = num(row.id);
+      const insert = this.db.prepare(
+        'INSERT OR REPLACE INTO candidates (analysis_id, cid, path, group_key, risk, action, freeable, data_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      for (const candidate of candidates) {
+        insert.run(id, candidate.id, candidate.path, candidate.groupKey, candidate.risk, candidate.action, candidate.freeable, JSON.stringify(candidate));
+      }
+      return id;
+    });
+  }
+
+  getAnalysis(id: number): Analysis | undefined {
+    const row = this.db.prepare('SELECT * FROM analyses WHERE id = ?').get(id) as Row | undefined;
+    if (!row) return undefined;
+    const data = JSON.parse(String(row.data_json)) as Omit<Analysis, 'candidates'>;
+    const candidates = (this.db.prepare('SELECT data_json FROM candidates WHERE analysis_id = ?').all(id) as Row[]).map(
+      (candidate) => JSON.parse(String(candidate.data_json)) as Analysis['candidates'][number],
+    );
+    const order = new Map(data.groups.map((group, position) => [group.key, position]));
+    candidates.sort(
+      (a, b) =>
+        (order.get(a.groupKey) ?? 999) - (order.get(b.groupKey) ?? 999) ||
+        Number(a.action === 'conservar') - Number(b.action === 'conservar') ||
+        b.freeable - a.freeable,
+    );
+    return { ...data, id, candidates };
+  }
+
+  latestAnalysis(snapshotId?: number): Analysis | undefined {
+    const row = (
+      snapshotId === undefined
+        ? this.db.prepare('SELECT id FROM analyses ORDER BY id DESC LIMIT 1').get()
+        : this.db.prepare('SELECT id FROM analyses WHERE snapshot_id = ? ORDER BY id DESC LIMIT 1').get(snapshotId)
+    ) as Row | undefined;
+    return row ? this.getAnalysis(num(row.id)) : undefined;
+  }
+
   deleteSnapshot(id: number): void {
     this.transaction(() => {
       for (const table of ['dir_stats', 'large_files', 'links', 'git_markers', 'scan_errors']) {
         this.db.prepare(`DELETE FROM ${table} WHERE snapshot_id = ?`).run(id);
       }
+      this.db.prepare('DELETE FROM candidates WHERE analysis_id IN (SELECT id FROM analyses WHERE snapshot_id = ?)').run(id);
+      this.db.prepare('DELETE FROM analyses WHERE snapshot_id = ?').run(id);
       this.db.prepare('DELETE FROM snapshots WHERE id = ?').run(id);
     });
   }

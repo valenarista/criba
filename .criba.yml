@@ -1,0 +1,10 @@
+# Reglas de Criba para su propio repositorio.
+version: 1
+
+# Las reglas generales, la documentación y los tests nombran rutas de ejemplo (cachés, Temp,
+# carpetas de build): no son usos reales y no tienen que proteger nada.
+ignore_references:
+  - src/rules/**
+  - docs/**
+  - test/**
+  - README.md

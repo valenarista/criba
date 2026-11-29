@@ -1,6 +1,8 @@
 // Toma una foto: escaneo + datos del volumen + archivos de sistema, todo guardado en la base.
+import path from 'node:path';
 import { SnapshotSink, type SnapshotRow, type Store } from '../store/db.ts';
-import { isDriveRoot, normalizePath } from '../util/paths.ts';
+import { appxInstallLocations } from '../system/appx.ts';
+import { isDriveRoot, isSameOrInside, normalizePath, pathKey } from '../util/paths.ts';
 import { scanTree } from './scanner.ts';
 import type { ScanProgress, ScanTotals } from './types.ts';
 import { systemFiles, volumeInfo } from './volume.ts';
@@ -16,6 +18,28 @@ export interface SnapshotOptions {
   exclude?: string[];
   signal?: AbortSignal;
   onProgress?: (progress: ScanProgress) => void;
+  /** Rutas legibles dentro de carpetas que no se pueden listar. Por defecto: paquetes de WindowsApps. */
+  knownChildren?: string[];
+}
+
+export function windowsAppsDir(): string {
+  return normalizePath(path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'WindowsApps'));
+}
+
+/** Agrupa rutas por su carpeta padre (clave: pathKey del padre). */
+export function groupByParent(paths: readonly string[]): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const item of paths) {
+    const key = pathKey(path.win32.dirname(normalizePath(item)));
+    map.set(key, [...(map.get(key) ?? []), normalizePath(item)]);
+  }
+  return map;
+}
+
+async function defaultKnownChildren(root: string): Promise<string[]> {
+  const windowsApps = windowsAppsDir();
+  if (!isSameOrInside(windowsApps, root)) return [];
+  return (await appxInstallLocations()).filter((location) => isSameOrInside(location, windowsApps));
 }
 
 export interface SnapshotResult {
@@ -34,11 +58,13 @@ export async function takeSnapshot(store: Store, options: SnapshotOptions): Prom
   const sink = new SnapshotSink(store, id);
   let totals: ScanTotals;
   try {
+    const knownChildren = groupByParent(options.knownChildren ?? (await defaultKnownChildren(root)));
     totals = await scanTree(
       {
         root,
         minDirBytes,
         minFileBytes,
+        knownChildren,
         ...(options.workers !== undefined ? { workers: options.workers } : {}),
         ...(options.exclude ? { exclude: options.exclude } : {}),
         ...(options.signal ? { signal: options.signal } : {}),

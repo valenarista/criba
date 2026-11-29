@@ -93,31 +93,76 @@ le atribuye solo lo que no explican sus subcarpetas con cambios significativos (
 no lista C:\, C:\Users y C:\Users\ana con la misma cifra. Una carpeta ausente en la foto
 anterior figura como «nueva (o antes < umbral)».
 
-## 3. Agrupación por repositorio (fase 2)
+## 3. Agrupación por repositorio (`criba analyze`)
 
 - Carpeta `.git` → repo principal; archivo `.git` → worktree (`gitdir` → `.git/worktrees/X` →
   `commondir`) o submódulo (`.git/modules`). Se leen también `.git/worktrees/*/gitdir` para
   encontrar worktrees fuera del área escaneada (por ejemplo, los de Orca).
-- Rutas externas: rutas absolutas (`C:\…`, `C:/…`, `%USERPROFILE%`, `$env:…`, `~`) en
-  package.json, setup.json, `.ps1`/`.cmd`/`.bat`/`.sh`, archivos de Gradle, `.npmrc`, `.env*`
-  (solo la ruta), CLAUDE.md, AGENTS.md y `.criba.yml`. Cada referencia queda como
-  evidencia «archivo:línea».
-- Variables de entorno de usuario y PATH: lo que nombran es herramienta compartida.
-- Detectores por contenido: JDK, home de Gradle, Android SDK, Python, Node.
-- Lo demás va a «Sistema y usuario».
+- Los repos dentro de carpetas de herramientas (AppData, `.cache`, `.claude`, `.codex`,
+  `.vscode`, `node_modules`, Program Files…) son «embebidos»: no forman grupo y lo que tienen
+  adentro no se propone.
+- Referencias: rutas absolutas (`C:\…`, `C:/…`, `%VAR%`, `$env:VAR`, `$HOME`, `~/`) en scripts,
+  configuración (JSON, YAML, TOML, Gradle, `.npmrc`, `.env*`, XML) y documentación de cada repo
+  y worktree, hasta 6 niveles y 4000 archivos por raíz, sin entrar en `node_modules`, `.git` ni
+  salidas de build. Cada una queda como evidencia «archivo:línea». Los archivos que están solo
+  en la nube (OneDrive) no se leen, para no descargarlos.
+- También cuentan las variables de entorno del usuario y del sistema (registro, sin admin) y
+  los archivos de configuración del usuario (`~/.gradle/gradle.properties`, `~/.npmrc`,
+  `~/.codex/config.toml`, `~/.claude/settings.json`…).
+- **Carpeta externa** de un repo: la carpeta no genérica más alta que contiene una ruta que el
+  repo nombra fuera de sus raíces. Genéricas: raíz del disco, perfil, AppData, Documentos,
+  OneDrive, Program Files y cualquier carpeta que contenga repos. Si la nombran varios repos, va
+  a «Sistema y usuario» como compartida.
+- Detectores por contenido (en la carpeta y dos niveles adentro): JDK, home de Gradle,
+  distribución de Gradle, Android SDK, AVD, Python, entorno virtual, Node, Maven, Flutter.
+- Sesiones de agentes: Claude Code por `~/.claude/projects/<ruta con «-»>`; Codex por
+  `session_meta.cwd` en `~/.codex/sessions`. Solo se leen fechas y esa primera línea.
 - Las consultas a git usan `--no-optional-locks` para no tomar `index.lock` mientras otras
-  sesiones trabajan, y solo refs locales (sin `fetch`).
+  sesiones trabajan, y solo refs locales (sin `fetch`). Integración por squash: si los archivos
+  que tocó la rama son idénticos en la principal, se marca «probable».
+- `WindowsApps` no se puede listar sin admin, pero cada paquete del usuario sí: el escaneo
+  recorre las carpetas que informa `Get-AppxPackage`.
 
-## 4. Clasificación y riesgo (fase 2)
+## 4. Clasificación y riesgo
 
-- **Alto** (cualquiera): referenciado desde otro repo, el entorno o el PATH; contiene el destino
-  de una junction; es evidencia; actividad en los últimos 7 días o sesión de agente activa;
-  worktree con cambios sin commitear o commits sin push; detector de herramienta.
-- **Medio:** regenerable pero caro (cachés de Gradle o Android, entornos virtuales), worktree
-  que parece integrado por squash, instaladores en Descargas.
+- **Alto** (cualquiera, y la acción pasa a «conservar»): lo nombra un script o configuración de
+  otro repo, el entorno o la configuración del usuario; es destino de una junction o symlink que
+  está afuera; es evidencia o está dentro de ella; contiene una herramienta detectada; actividad
+  en los últimos 7 días o sesión de agente reciente; worktree sin integrar, con cambios sin
+  commitear o commits sin push.
+- **Medio:** regenerable pero caro (Gradle, Maven, Playwright), worktree que parece integrado
+  por squash, instaladores en Descargas, `node_modules` sin lockfile, y cualquier cosa que solo
+  se menciona en documentación (`.md`, `.txt`, salvo CLAUDE.md y AGENTS.md) o en evidencia.
 - **Bajo:** caché o temporal con comando oficial o regenerable trivialmente, sin referencias ni
   actividad.
+- Matices: para Temp solo cuentan las referencias a las entradas que se borrarían (la variable
+  TEMP apunta a la carpeta, no la protege); una variable que configura una caché con comando
+  oficial no impide limpiarla; lo que no cumple la condición de su regla se lista como
+  «conservar» solo si mide 100 MiB o más; los candidatos de reglas generales menores de 5 MiB no
+  se listan.
 - Precedencia: lo que el proyecto protege > lo que el proyecto descarta > reglas generales.
+  Cada worktree usa su propio `.criba.yml` si lo tiene; si no, el del repo principal.
+
+### `.criba.yml`
+
+```yaml
+version: 1
+evidence: [artifacts/**]              # evidencia: nunca «borrar»
+shared_tools: [C:/tools/jdk-21]       # herramientas compartidas: siempre «conservar»
+external_paths:                       # carpetas externas que le pertenecen
+  - { path: C:/miapp-build, what: Salida de Gradle fuera del repo }
+discard:                              # qué se descarta y con qué condición
+  - path: C:/miapp-build
+    regenerate: ./gradlew assembleRelease
+    when:
+      copy_matches: { source: "C:/miapp-build/**/*.apk", copy: "artifacts/**/*.apk" }
+keep: [data/**]                       # conservar siempre
+ignore_references: [docs/**]          # archivos cuyas rutas no son usos reales
+```
+
+Condiciones de `when` (se combinan con Y): `inactive_days`, `older_than_days`,
+`branch_merged`, `copy_matches` (SHA-256 de cada archivo de origen contra las copias). Los
+patrones son relativos a la raíz del repo o absolutos, con variables y globs.
 
 ## 5. Informe (fase 3)
 

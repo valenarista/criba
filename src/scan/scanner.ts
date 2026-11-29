@@ -4,7 +4,7 @@
 import fsp from 'node:fs/promises';
 import type { Dirent, Stats } from 'node:fs';
 import path from 'node:path';
-import { childPath, normalizePath } from '../util/paths.ts';
+import { childPath, normalizePath, pathKey } from '../util/paths.ts';
 import {
   ALWAYS_STORE_FLAGS,
   DirFlag,
@@ -28,6 +28,11 @@ export interface ScanOptions {
   signal?: AbortSignal;
   onProgress?: (progress: ScanProgress) => void;
   progressIntervalMs?: number;
+  /**
+   * Subcarpetas legibles de carpetas que no se pueden listar (clave: pathKey de la carpeta).
+   * Ejemplo: los paquetes de C:\Program Files\WindowsApps que informa Get-AppxPackage.
+   */
+  knownChildren?: ReadonlyMap<string, readonly string[]>;
 }
 
 interface DirNode {
@@ -273,6 +278,14 @@ export async function scanTree(options: ScanOptions, sink: ScanSink): Promise<Sc
     } catch (error) {
       node.flags |= DirFlag.INCOMPLETE;
       reportError({ path: node.path, op: 'opendir', code: errorCode(error) }, node);
+      for (const known of options.knownChildren?.get(pathKey(node.path)) ?? []) {
+        try {
+          const stats = await fsp.lstat(known);
+          if (stats.isDirectory() && !stats.isSymbolicLink()) children.push(newNode(normalizePath(known), node));
+        } catch (childError) {
+          reportError({ path: known, op: 'lstat', code: errorCode(childError) }, node);
+        }
+      }
     }
     if (handle) {
       try {

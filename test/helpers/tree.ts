@@ -76,12 +76,30 @@ export class TempTree {
     return full;
   }
 
+  /** Fecha de los commits que haga `git()` (ISO); por defecto, ahora. */
+  gitDate: string | null = null;
+
   git(cwdRelative: string, ...args: string[]): string {
+    const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(this.root, '.gitconfig-test') };
+    if (this.gitDate) Object.assign(env, { GIT_AUTHOR_DATE: this.gitDate, GIT_COMMITTER_DATE: this.gitDate });
     return execFileSync(
       'git',
-      ['-c', 'user.name=criba', '-c', 'user.email=criba@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args],
-      { cwd: this.path(cwdRelative), encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
+      ['-c', 'user.name=criba', '-c', 'user.email=criba@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', '-c', 'core.autocrlf=false', ...args],
+      { cwd: this.path(cwdRelative), encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env },
     ).trim();
+  }
+
+  /** Pone `date` como fecha de modificación de todo lo que hay en la carpeta (sin entrar en carpetas .git ni en enlaces). */
+  age(relative: string, date: Date): void {
+    const visit = (full: string): void => {
+      const stats = fs.lstatSync(full);
+      if (stats.isSymbolicLink()) return;
+      if (stats.isDirectory() && path.basename(full) !== '.git') {
+        for (const name of fs.readdirSync(full)) visit(path.join(full, name));
+      }
+      fs.utimesSync(full, date, date);
+    };
+    visit(this.path(relative));
   }
 
   cleanup(): void {
