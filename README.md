@@ -30,7 +30,7 @@ criba analyze                  # agrupa por repositorio y clasifica qué se pued
 
 Cada proyecto puede tener un `.criba.yml` en su raíz que declara qué es evidencia, qué es
 herramienta compartida, qué carpetas externas le pertenecen y qué se descarta y con qué
-condición. Formato en [docs/diseño.md](docs/diseño.md#criba-yml).
+condición. Formato en [docs/diseño.md](docs/diseño.md#cribayml).
 
 Los datos quedan en `%LOCALAPPDATA%\criba\`. La variable `CRIBA_HOME` los cambia de lugar.
 
