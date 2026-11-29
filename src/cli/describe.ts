@@ -77,6 +77,7 @@ export function printSnapshotSummary(store: Store, snapshot: SnapshotRow, io: Io
         { header: 'Liberable', value: (row) => formatBytes(row.freeable), align: 'right' },
         { header: 'Archivos', value: (row) => formatCount(row.files), align: 'right' },
         { header: 'Más reciente', value: (row) => formatDate(row.newestMtime) },
+        { header: 'Marcas', value: (row) => describeFlags(row.flags) },
       ]),
     );
   }

@@ -278,7 +278,12 @@ export async function scanTree(options: ScanOptions, sink: ScanSink): Promise<Sc
       try {
         for await (const entry of handle) {
           if (options.signal?.aborted) break;
-          await handleEntry(node, entry, children);
+          try {
+            await handleEntry(node, entry, children);
+          } catch (error) {
+            // Un archivo problemático no corta el listado del resto de la carpeta.
+            reportError({ path: childPath(node.path, entry.name), op: 'lstat', code: errorCode(error) }, node);
+          }
         }
       } catch (error) {
         node.flags |= DirFlag.INCOMPLETE;
