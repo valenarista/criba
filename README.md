@@ -1,21 +1,84 @@
 # Criba
 
-Auditoría local del disco para decidir qué se puede borrar sin romper nada. Escanea en solo
-lectura, guarda fotos del disco en SQLite local y las compara. Nada sale de la PC.
+**Auditoría local del disco para decidir qué se puede borrar sin romper nada.**
 
-Diseño completo: [docs/diseño.md](docs/diseño.md).
+Criba escanea el disco en solo lectura, agrupa lo que encuentra por repositorio y explica, ítem
+por ítem, qué se puede borrar, con qué riesgo y por qué. Antes de proponer una ruta busca quién
+la usa: scripts y configuración de cada repo, variables de entorno, junctions, worktrees de git,
+sesiones de agentes (Claude Code, Codex) y la evidencia que declara cada proyecto. Nada sale de
+la PC.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/informe-oscuro.png">
+  <img alt="Informe de Criba: tarjetas con el espacio libre, lo de bajo riesgo y lo de riesgo medio; debajo, un bloque por repositorio con cada ruta, su tamaño, qué es, si se regenera, el riesgo y la acción sugerida. Un JDK que nombra un script, una carpeta de evidencia y un node_modules destino de una junction aparecen como «conservar»." src="docs/img/informe-claro.png">
+</picture>
+
+<sub>Informe generado con <code>npm run demo</code> sobre un disco sintético.</sub>
+
+## Por qué
+
+Con el disco casi lleno, la limpieza «obvia» sale cara. Criba nace de cinco errores reales, y
+cada uno es hoy una regla con su test:
+
+| Lo que pasó | Lo que hace Criba |
+|---|---|
+| Una carpeta con nombre de copia vieja de build tenía el JDK y la caché de Gradle de otro proyecto. Borrarla rompió las builds. | Busca referencias en scripts y configuración de todos los repos, en las variables de entorno y en el PATH, y detecta herramientas por contenido (JDK, Gradle, Android SDK, Python…). |
+| Un `node_modules` era el destino de junctions de otros worktrees. | Registra cada junction con su destino; lo que es destino de un enlace se conserva. |
+| Otra sesión de agente estaba usando la misma ruta. | Detecta sesiones recientes de Claude Code y Codex y la actividad de los últimos días. |
+| Muchos archivos chicos liberaron menos de lo que sumaban, y faltaban 10 GiB sin explicación. | Mide el tamaño real en disco, cuenta los enlaces duros una sola vez y calcula el «espacio no explicado» del volumen. |
+| `artifacts/` guardaba evidencia que no se regenera. | La evidencia nunca sale como «borrar». |
+
+## Qué hace
+
+- **Fotos del disco en solo lectura y sin administrador.** Tamaño real en disco, enlaces duros
+  contados una vez, junctions registradas sin seguirlas y rutas de más de 260 caracteres.
+  Guarda cada foto en SQLite y las compara para mostrar qué creció.
+- **Agrupación por repositorio.** Repos, worktrees y submódulos, con el estado de git leído sin
+  tomar `index.lock` ni hacer `fetch`. Detecta las ramas integradas, también por squash.
+- **Referencias con evidencia.** Cada ruta absoluta que aparece en un script, una configuración
+  o una variable de entorno queda registrada como `archivo:línea`.
+- **Clasificación explicada.** Para cada ítem: riesgo (bajo, medio o alto), acción sugerida
+  (borrar, mover o conservar), si se regenera, el comando oficial cuando existe y los motivos.
+- **Reglas por proyecto.** Un `.criba.yml` declara la evidencia, las herramientas compartidas,
+  las carpetas externas y qué se puede descartar y con qué condición, por ejemplo que cada APK
+  tenga una copia idéntica en `artifacts/` (SHA-256).
+- **Informe.** Un HTML autocontenido, sin recursos externos, con modo oscuro, filtros y
+  búsqueda, y el mismo contenido en Markdown.
+- **Revisión con agentes.** `criba handoff` escribe un mensaje para el agente de cada repo con
+  los candidatos y su evidencia; `criba import` valida los veredictos que devuelve.
+
+## Garantías
+
+- El escaneo y el análisis solo leen: no crean, mueven ni borran nada fuera de
+  `%LOCALAPPDATA%\criba\`.
+- No hay red ni telemetría. Git consulta solo las refs locales.
+- Por ahora ningún comando borra. El borrado (fase 6) va a ser interactivo y por ítem, y vuelve a
+  verificar cada ruta justo antes. Va a usar `fs.rm`, porque `robocopy /MIR` sigue las junctions
+  y borra el destino aunque se use `/XJ` (lo verificamos al diseñar).
 
 ## Requisitos
 
 - Windows 10 u 11.
-- Node 22.18 o posterior (ejecuta TypeScript directo, sin compilar).
+- Node 22.18 o posterior: ejecuta TypeScript directo, sin compilar. La única dependencia de
+  ejecución es [`yaml`](https://www.npmjs.com/package/yaml).
 
 ## Instalación
 
 ```powershell
+git clone https://github.com/valenarista/criba.git
+cd criba
 npm install
 npm link        # deja disponible el comando «criba»
 ```
+
+## Probalo sin escanear tu disco
+
+```powershell
+npm run demo -- --open
+```
+
+Arma un disco sintético con las cinco situaciones de arriba en una carpeta temporal, lo escanea,
+lo analiza sin leer tu configuración ni tus variables, abre el informe y borra la carpeta.
 
 ## Uso
 
@@ -31,18 +94,76 @@ criba handoff                  # un mensaje por repo para que su agente revise l
 criba import respuesta.md      # importa los veredictos del agente (borrar / conservar / dudoso)
 ```
 
-Cada proyecto puede tener un `.criba.yml` en su raíz que declara qué es evidencia, qué es
-herramienta compartida, qué carpetas externas le pertenecen y qué se descarta y con qué
-condición. Formato en [docs/diseño.md](docs/diseño.md#cribayml).
+`criba <comando> --help` muestra las opciones de cada uno. Los datos quedan en
+`%LOCALAPPDATA%\criba\`; la variable `CRIBA_HOME` los cambia de lugar.
 
-Los datos quedan en `%LOCALAPPDATA%\criba\`. La variable `CRIBA_HOME` los cambia de lugar.
+### `.criba.yml`
+
+Va en la raíz de cada proyecto. Las claves están en inglés y los comentarios pueden ir en
+español:
+
+```yaml
+version: 1
+evidence: [artifacts/**]              # evidencia: nunca «borrar»
+shared_tools: [C:/tools/jdk-21]       # herramientas compartidas: siempre «conservar»
+discard:                              # qué se descarta y con qué condición
+  - path: C:/miapp-build
+    regenerate: ./gradlew assembleRelease
+    when:
+      copy_matches: { source: "C:/miapp-build/**/*.apk", copy: "artifacts/**/*.apk" }
+```
+
+Formato completo en [docs/diseño.md](docs/diseño.md#cribayml).
+
+## Cómo funciona
+
+```
+scan ──► foto (SQLite) ──► analyze ──► report   (HTML y Markdown)
+                             │    └──► handoff  ──► agente del repo ──► import
+          repos, referencias, detectores, reglas y .criba.yml
+```
+
+1. **`scan`** recorre el árbol con varios trabajadores sin seguir enlaces y guarda las carpetas
+   de 1 MiB o más, los archivos de 100 MiB o más, todos los enlaces, las raíces git y los
+   errores. Las carpetas más chicas quedan sumadas en su padre, así que los totales son exactos.
+2. **`analyze`** arma los repos y sus worktrees, busca referencias, aplica las reglas generales
+   ([src/rules/general.yml](src/rules/general.yml)) y las de cada `.criba.yml`, y asigna a cada
+   candidato riesgo, acción y motivos. Lo que protege el proyecto pesa más que lo que descarta,
+   y eso pesa más que las reglas generales.
+3. **`report`** y **`handoff`** presentan ese análisis a una persona o a un agente.
+
+El diseño completo, con las decisiones y las comprobaciones previas en Windows, está en
+[docs/diseño.md](docs/diseño.md).
+
+## Estado
+
+MVP en desarrollo, por fases:
+
+- [x] Escaneo, fotos y comparación (`scan`, `snapshots`, `top`, `diff`, `errors`)
+- [x] Repos, referencias, reglas y clasificación (`analyze`)
+- [x] Informe HTML y Markdown (`report`)
+- [x] Mensajes para agentes e importación de veredictos (`handoff`, `import`)
+- [ ] Skill de Claude Code, fragmento para AGENTS.md y plantilla de `.criba.yml`
+- [ ] Borrado con aprobación ítem por ítem (`delete`)
 
 ## Desarrollo
 
 ```powershell
-npm test           # tests con node:test sobre árboles sintéticos en carpetas temporales
-npm run typecheck  # tsc --noEmit
+npm run check      # tsc --noEmit + tests
+npm test           # node:test sobre árboles sintéticos en carpetas temporales
+npm run demo       # informe de ejemplo
 ```
 
-El disco real solo se escanea en modo lectura; los tests usan carpetas temporales con
-junctions, enlaces duros, rutas largas y repos git.
+Los tests arman árboles reales en carpetas temporales: junctions, enlaces duros, rutas de más de
+320 caracteres, carpetas sin permiso de lectura y repos con worktrees. El disco real solo se
+escanea en modo lectura. Las convenciones del proyecto están en [AGENTS.md](AGENTS.md).
+
+Decisiones técnicas:
+
+- TypeScript ejecutado directo por Node, con `erasableSyntaxOnly`: no hay paso de build.
+- `node:sqlite` y `node:test`: sin dependencias nativas ni frameworks de tests.
+- `tsc --noEmit` solo revisa los tipos.
+
+## Licencia
+
+[MIT](LICENSE)

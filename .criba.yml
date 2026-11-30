@@ -8,3 +8,4 @@ ignore_references:
   - docs/**
   - test/**
   - README.md
+  - AGENTS.md

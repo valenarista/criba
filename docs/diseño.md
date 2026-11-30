@@ -65,6 +65,7 @@ src/report/           HTML autocontenido y Markdown                             
 src/handoff/          mensajes para agentes e importación de veredictos         (fase 4)
 src/delete/           bloqueos, uso, hashes, ejecución y diario                 (fase 6)
 test/                 node:test con árboles sintéticos en carpetas temporales
+scripts/demo.ts       disco sintético e informe de ejemplo (npm run demo)
 ```
 
 ## 1. Escaneo y fotos

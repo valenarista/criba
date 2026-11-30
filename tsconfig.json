@@ -14,5 +14,5 @@
     "noImplicitOverride": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "bin/**/*.js"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "bin/**/*.js", "scripts/**/*.ts"]
 }

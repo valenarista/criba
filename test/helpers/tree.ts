@@ -26,6 +26,13 @@ export class TempTree {
     return new TempTree(fs.realpathSync.native(fs.mkdtempSync(path.join(base, prefix))));
   }
 
+  /** Árbol en una carpeta elegida (la usa la demo). La carpeta no tiene que existir o tiene que estar vacía. */
+  static at(root: string): TempTree {
+    fs.mkdirSync(root, { recursive: true });
+    if (fs.readdirSync(root).length > 0) throw new Error(`La carpeta ${root} no está vacía.`);
+    return new TempTree(fs.realpathSync.native(root));
+  }
+
   path(...parts: string[]): string {
     return path.join(this.root, ...parts);
   }
