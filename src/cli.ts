@@ -7,10 +7,11 @@ import { DIFF_HELP, diffCommand } from './commands/diff.ts';
 import { HANDOFF_HELP, handoffCommand, IMPORT_HELP, importCommand } from './commands/handoff.ts';
 import { REPORT_HELP, reportCommand } from './commands/report.ts';
 import { SCAN_HELP, scanCommand } from './commands/scan.ts';
+import { INIT_HELP, initCommand, SETUP_HELP, setupCommand } from './commands/setup.ts';
 
 type Command = { run: (args: string[], io: Io) => Promise<number>; help: string; summary: string };
 
-const COMMANDS: Record<string, Command> = {
+export const COMMANDS: Record<string, Command> = {
   scan: { run: scanCommand, help: SCAN_HELP, summary: 'tomar una foto del disco (solo lectura)' },
   diff: { run: diffCommand, help: DIFF_HELP, summary: 'comparar dos fotos' },
   snapshots: { run: snapshotsCommand, help: SNAPSHOTS_HELP, summary: 'listar las fotos guardadas' },
@@ -20,6 +21,8 @@ const COMMANDS: Record<string, Command> = {
   report: { run: reportCommand, help: REPORT_HELP, summary: 'informe en HTML y Markdown' },
   handoff: { run: handoffCommand, help: HANDOFF_HELP, summary: 'mensaje para el agente de cada repo' },
   import: { run: importCommand, help: IMPORT_HELP, summary: 'importar los veredictos de los agentes' },
+  init: { run: initCommand, help: INIT_HELP, summary: 'crear un .criba.yml comentado en la raíz del repo' },
+  setup: { run: setupCommand, help: SETUP_HELP, summary: 'instalar la skill de Claude Code o el fragmento para Codex' },
 };
 
 function generalHelp(): string {
