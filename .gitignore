@@ -1,0 +1,10 @@
+node_modules/
+
+# Bases y salidas de Criba: tienen rutas y nombres de proyectos reales.
+*.db
+*.db-wal
+*.db-shm
+.criba-dev/
+
+# Configuración local de los agentes.
+.claude/settings.local.json

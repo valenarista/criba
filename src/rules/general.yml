@@ -1,0 +1,415 @@
+# Reglas generales de Criba.
+#
+# Cada regla describe un tipo de carpeta o archivo que se puede recuperar, con su riesgo base y
+# la acción sugerida. Las protecciones (referencias, junctions, evidencia, actividad reciente,
+# herramientas detectadas) se aplican después y pueden subir el riesgo o cambiar la acción a
+# «conservar».
+#
+# Rutas: se expanden variables (%LOCALAPPDATA%, %USERPROFILE%…) y «*» vale un segmento.
+# scope: proyecto (dentro de un repo), sistema (fuera de repos) o cualquiera.
+# command: comando oficial que reemplaza al borrado manual ({path} = ruta del candidato);
+# shell: cmd (por defecto) o powershell.
+
+rules:
+  # ── Cachés de gestores de paquetes ─────────────────────────────────────────────
+  - id: npm-cache
+    what: Caché de npm
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\npm-cache'] }
+    regenerates: Sí, npm la vuelve a llenar al instalar paquetes.
+    risk: bajo
+    action: borrar
+    command: npm cache clean --force
+    activity_matters: false
+
+  - id: pnpm-store
+    what: Almacén de paquetes de pnpm
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\pnpm\store'] }
+    regenerates: Sí, pnpm vuelve a descargar lo que falte.
+    risk: bajo
+    action: borrar
+    command: pnpm store prune
+    note: «pnpm store prune» solo quita paquetes que ningún proyecto usa; los archivos enlazados en node_modules no liberan espacio.
+    activity_matters: false
+
+  - id: yarn-cache
+    what: Caché de Yarn
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\Yarn\Cache'] }
+    regenerates: Sí, Yarn la vuelve a llenar al instalar.
+    risk: bajo
+    action: borrar
+    command: yarn cache clean
+    activity_matters: false
+
+  - id: bun-cache
+    what: Caché de Bun
+    scope: sistema
+    match: { type: path, paths: ['%USERPROFILE%\.bun\install\cache'] }
+    regenerates: Sí, Bun la vuelve a llenar al instalar.
+    risk: bajo
+    action: borrar
+    command: bun pm cache rm
+    activity_matters: false
+
+  - id: pip-cache
+    what: Caché de pip
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\pip\Cache'] }
+    regenerates: Sí, pip la vuelve a llenar al instalar.
+    risk: bajo
+    action: borrar
+    command: pip cache purge
+    activity_matters: false
+
+  - id: uv-cache
+    what: Caché de uv
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\uv\cache'] }
+    regenerates: Sí, uv la vuelve a llenar al instalar.
+    risk: bajo
+    action: borrar
+    command: uv cache clean
+    activity_matters: false
+
+  - id: gradle-caches
+    what: Caché de Gradle del usuario
+    scope: sistema
+    match: { type: path, paths: ['%USERPROFILE%\.gradle\caches'] }
+    regenerates: Sí, pero la próxima build descarga todo de nuevo y sin conexión falla.
+    risk: medio
+    action: borrar
+    note: Antes cerrá Android Studio y corré «gradle --stop» (o «gradlew --stop») para detener los daemons.
+    processes: [java.exe, studio64.exe]
+    activity_matters: false
+
+  - id: gradle-wrapper-dists
+    what: Distribuciones de Gradle descargadas por el wrapper
+    scope: sistema
+    match: { type: path, paths: ['%USERPROFILE%\.gradle\wrapper\dists\*'] }
+    regenerates: Sí, gradlew descarga la versión que pida cada proyecto.
+    risk: medio
+    action: borrar
+    processes: [java.exe, studio64.exe]
+    tool: Distribución de Gradle
+    activity_matters: true
+
+  - id: maven-repository
+    what: Repositorio local de Maven
+    scope: sistema
+    match: { type: path, paths: ['%USERPROFILE%\.m2\repository'] }
+    regenerates: Sí, Maven vuelve a descargar las dependencias.
+    risk: medio
+    action: borrar
+    tool: Repositorio local de Maven
+    activity_matters: false
+
+  - id: playwright-browsers
+    what: Navegadores descargados por Playwright
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\ms-playwright'] }
+    regenerates: Sí, con «npx playwright install».
+    risk: medio
+    action: borrar
+    command: npx playwright uninstall --all
+    activity_matters: false
+
+  - id: user-tool-cache
+    what: Caché de herramientas (~\.cache)
+    scope: sistema
+    match: { type: path, paths: ['%USERPROFILE%\.cache\*'] }
+    regenerates: Normalmente sí; modelos y navegadores se vuelven a descargar.
+    risk: medio
+    action: borrar
+    activity_matters: false
+
+  # ── Cachés de navegadores y apps ───────────────────────────────────────────────
+  - id: chrome-cache
+    what: Caché de Google Chrome
+    scope: sistema
+    match:
+      type: path
+      paths:
+        - '%LOCALAPPDATA%\Google\Chrome\User Data\*\Cache'
+        - '%LOCALAPPDATA%\Google\Chrome\User Data\*\Code Cache'
+        - '%LOCALAPPDATA%\Google\Chrome\User Data\*\GPUCache'
+        - '%LOCALAPPDATA%\Google\Chrome\User Data\*\Service Worker\CacheStorage'
+    regenerates: Sí, el navegador la vuelve a llenar.
+    risk: bajo
+    action: borrar
+    processes: [chrome.exe]
+    activity_matters: false
+
+  - id: edge-cache
+    what: Caché de Microsoft Edge
+    scope: sistema
+    match:
+      type: path
+      paths:
+        - '%LOCALAPPDATA%\Microsoft\Edge\User Data\*\Cache'
+        - '%LOCALAPPDATA%\Microsoft\Edge\User Data\*\Code Cache'
+        - '%LOCALAPPDATA%\Microsoft\Edge\User Data\*\GPUCache'
+        - '%LOCALAPPDATA%\Microsoft\Edge\User Data\*\Service Worker\CacheStorage'
+    regenerates: Sí, el navegador la vuelve a llenar.
+    risk: bajo
+    action: borrar
+    processes: [msedge.exe]
+    activity_matters: false
+
+  - id: brave-cache
+    what: Caché de Brave
+    scope: sistema
+    match:
+      type: path
+      paths:
+        - '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Cache'
+        - '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Code Cache'
+        - '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\GPUCache'
+        - '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Service Worker\CacheStorage'
+    regenerates: Sí, el navegador la vuelve a llenar.
+    risk: bajo
+    action: borrar
+    processes: [brave.exe]
+    activity_matters: false
+
+  - id: firefox-cache
+    what: Caché de Firefox
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2'] }
+    regenerates: Sí, el navegador la vuelve a llenar.
+    risk: bajo
+    action: borrar
+    processes: [firefox.exe]
+    activity_matters: false
+
+  - id: vscode-cache
+    what: Cachés de VS Code y editores derivados
+    scope: sistema
+    match:
+      type: path
+      paths:
+        - '%APPDATA%\Code\Cache'
+        - '%APPDATA%\Code\CachedData'
+        - '%APPDATA%\Code\CachedExtensionVSIXs'
+        - '%APPDATA%\Code\Code Cache'
+        - '%APPDATA%\Code\GPUCache'
+        - '%APPDATA%\Code\logs'
+        - '%APPDATA%\Cursor\Cache'
+        - '%APPDATA%\Cursor\CachedData'
+        - '%APPDATA%\Cursor\Code Cache'
+        - '%APPDATA%\Antigravity\Cache'
+        - '%APPDATA%\Antigravity\CachedData'
+        - '%APPDATA%\Antigravity\Code Cache'
+    regenerates: Sí, el editor la vuelve a crear.
+    risk: bajo
+    action: borrar
+    processes: [Code.exe, Cursor.exe, Antigravity.exe]
+    activity_matters: false
+
+  - id: electron-cache
+    what: Caché de una app de escritorio (Electron)
+    scope: sistema
+    match:
+      type: path
+      paths: ['%APPDATA%\*\Cache', '%APPDATA%\*\Code Cache', '%APPDATA%\*\GPUCache']
+    regenerates: Sí, la app la vuelve a crear.
+    risk: medio
+    action: borrar
+    note: Cerrá la app antes de borrar.
+    activity_matters: false
+
+  # ── Temporales y restos ────────────────────────────────────────────────────────
+  - id: temp-old
+    what: Temporales con más de 7 días
+    scope: sistema
+    match: { type: old-entries, path: '%LOCALAPPDATA%\Temp', older_than_days: 7 }
+    regenerates: No hace falta; son archivos temporales.
+    risk: bajo
+    action: borrar
+    activity_matters: false
+
+  - id: crash-dumps
+    what: Volcados de fallos de aplicaciones
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\CrashDumps'] }
+    regenerates: No hace falta; solo sirven para diagnosticar fallos.
+    risk: bajo
+    action: borrar
+    activity_matters: false
+
+  - id: wer-user
+    what: Informes de errores de Windows del usuario
+    scope: sistema
+    match:
+      type: path
+      paths: ['%LOCALAPPDATA%\Microsoft\Windows\WER\ReportArchive', '%LOCALAPPDATA%\Microsoft\Windows\WER\ReportQueue']
+    regenerates: No hace falta.
+    risk: bajo
+    action: borrar
+    activity_matters: false
+
+  - id: downloads-installers
+    what: Instalador en Descargas
+    scope: sistema
+    match:
+      type: files
+      path: '%USERPROFILE%\Downloads'
+      patterns: ['*.exe', '*.msi', '*.msix', '*.msixbundle', '*.appx', '*.appxbundle', '*.iso', '*.dmg', '*.pkg']
+      older_than_days: 30
+      min_bytes: 1048576
+    regenerates: Se puede volver a descargar del sitio oficial.
+    risk: medio
+    action: borrar
+    activity_matters: false
+
+  - id: downloaded-installations
+    what: Copias de instaladores guardadas por programas
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\Downloaded Installations'] }
+    regenerates: No; algunos programas las usan para repararse o desinstalarse.
+    risk: medio
+    action: conservar
+    note: Si el programa ya no está instalado, se puede borrar su carpeta.
+    activity_matters: false
+
+  - id: recycle-bin
+    what: Papelera de reciclaje (tu usuario)
+    scope: sistema
+    match: { type: path, paths: ['C:\$Recycle.Bin\%CRIBA_USER_SID%'] }
+    regenerates: No; son archivos que ya mandaste a la papelera.
+    risk: medio
+    action: borrar
+    command: Clear-RecycleBin -DriveLetter C -Force
+    shell: powershell
+    activity_matters: false
+
+  # ── Discos virtuales y emuladores ──────────────────────────────────────────────
+  - id: docker-vhdx
+    what: Disco virtual de Docker Desktop
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\Docker\wsl\disk'] }
+    regenerates: No; contiene imágenes, contenedores y volúmenes.
+    risk: alto
+    action: conservar
+    note: Para recuperar espacio, «docker system df» y «docker system prune»; después compactar el disco virtual (requiere administrador).
+    activity_matters: false
+
+  - id: wsl-vhdx
+    what: Disco virtual de una distribución de WSL
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\wsl\*'] }
+    regenerates: No; es el sistema de archivos de Linux.
+    risk: alto
+    action: conservar
+    note: Para recuperar espacio, limpiá adentro de Linux, «wsl --shutdown» y compactá el .vhdx con diskpart (requiere administrador).
+    activity_matters: false
+
+  - id: android-avd
+    what: Emulador de Android (AVD)
+    scope: cualquiera
+    match: { type: suffix, suffix: .avd, contains: config.ini }
+    regenerates: Se recrea desde Android Studio, pero se pierden los datos del emulador.
+    risk: medio
+    action: borrar
+    note: Conviene borrarlo desde Android Studio → Device Manager, para que Android Studio no lo siga listando.
+    tool: Emulador de Android (AVD)
+    processes: [qemu-system-x86_64.exe, emulator.exe]
+    activity_matters: true
+
+  - id: agent-history
+    what: Historial de sesiones de agentes
+    scope: sistema
+    match: { type: path, paths: ['%USERPROFILE%\.claude\projects', '%USERPROFILE%\.codex\sessions'] }
+    regenerates: No; es el historial de conversaciones.
+    risk: medio
+    action: conservar
+    note: Se puede depurar desde cada herramienta; no se borra a mano.
+    activity_matters: false
+
+  # ── Proyectos ──────────────────────────────────────────────────────────────────
+  - id: node-modules
+    what: Dependencias de Node (node_modules)
+    scope: cualquiera
+    match: { type: dir-name, names: [node_modules], parent_has: [package.json], not_inside: [node_modules] }
+    when: { inactive_days: 30 }
+    regenerates: Sí, con npm install, pnpm install o yarn.
+    risk: bajo
+    action: borrar
+    activity_matters: true
+
+  - id: build-output
+    what: Salida de build
+    scope: proyecto
+    match:
+      type: dir-name
+      names: [dist, build, out, .next, .nuxt, .turbo, .parcel-cache, .svelte-kit, .angular, .expo, coverage, .gradle, .cxx]
+      git_ignored: true
+      not_inside: [node_modules]
+    when: { inactive_days: 30 }
+    regenerates: Sí, al volver a compilar.
+    risk: bajo
+    action: borrar
+    activity_matters: true
+
+  - id: build-target
+    what: Salida de build (target)
+    scope: proyecto
+    match: { type: dir-name, names: [target], parent_has: [Cargo.toml, pom.xml], git_ignored: true, not_inside: [node_modules] }
+    when: { inactive_days: 30 }
+    regenerates: Sí, al volver a compilar.
+    risk: bajo
+    action: borrar
+    activity_matters: true
+
+  - id: python-caches
+    what: Cachés de Python
+    scope: cualquiera
+    match: { type: dir-name, names: [__pycache__, .pytest_cache, .mypy_cache, .ruff_cache, .tox], not_inside: [node_modules] }
+    when: { inactive_days: 7 }
+    regenerates: Sí, Python las vuelve a crear.
+    risk: bajo
+    action: borrar
+    activity_matters: true
+
+  - id: python-venv
+    what: Entorno virtual de Python
+    scope: cualquiera
+    match: { type: venv }
+    when: { inactive_days: 30 }
+    regenerates: Sí, con pip install -r requirements.txt o uv sync.
+    risk: bajo
+    action: borrar
+    tool: Entorno virtual de Python
+    activity_matters: true
+
+  - id: merged-worktree
+    what: Worktree de una rama ya integrada
+    scope: proyecto
+    match: { type: worktree }
+    when: { inactive_days: 7 }
+    regenerates: Sí, con «git worktree add» desde el repo principal.
+    risk: bajo
+    action: borrar
+    command: git worktree remove "{path}"
+    activity_matters: true
+
+  - id: evidence-artifacts
+    what: Evidencia del proyecto (artifacts)
+    scope: proyecto
+    match: { type: evidence, names: [artifacts] }
+    regenerates: No; guarda APK, hashes, manifiestos, logs e intentos fallidos.
+    risk: alto
+    action: conservar
+    note: No se borra sin tu aprobación explícita; se puede mover a otro disco.
+    activity_matters: false
+
+  - id: unknown-root
+    what: Carpeta en la raíz del disco sin regla que la reconozca
+    scope: sistema
+    match: { type: unknown-root }
+    regenerates: Desconocido.
+    risk: alto
+    action: conservar
+    note: Revisala a mano o declarala en el .criba.yml del proyecto que la usa.
+    activity_matters: false
