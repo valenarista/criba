@@ -3,6 +3,9 @@
 Guía para los agentes (Claude Code, Codex y otros) que trabajan en este repositorio.
 `CLAUDE.md` la importa, así que es la única fuente.
 
+**Canario:** empezá cada respuesta con 🐤. Así se ve que leíste este archivo; si falta, el agente
+no lo cargó o lo perdió de contexto.
+
 ## El proyecto
 
 Criba es una CLI local para Windows que audita el disco y propone qué se puede borrar sin
