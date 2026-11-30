@@ -8,7 +8,7 @@ import { buildReportModel } from '../report/model.ts';
 import { renderHtml } from '../report/html.ts';
 import { renderMarkdown } from '../report/markdown.ts';
 import { dataDir } from '../store/db.ts';
-import { formatBytes } from '../util/format.ts';
+import { countOf, formatBytes } from '../util/format.ts';
 import { openStore, parse, parseId, requireSnapshot, UsageError } from './common.ts';
 
 export const REPORT_HELP = `criba report — informe en HTML y Markdown, agrupado por repositorio (solo lectura)
@@ -56,8 +56,8 @@ export async function reportCommand(args: string[], io: Io): Promise<number> {
     fs.writeFileSync(`${base}.html`, renderHtml(model), 'utf8');
     fs.writeFileSync(`${base}.md`, renderMarkdown(model), 'utf8');
     io.out(`Informe de la foto #${snapshot.id} (análisis #${analysis.id}):`);
-    io.out(`  Bajo riesgo para borrar: ${formatBytes(model.totals.lowRisk)} en ${model.totals.lowRiskCount} ítems`);
-    io.out(`  Riesgo medio, para revisar: ${formatBytes(model.totals.medium)} en ${model.totals.mediumCount} ítems`);
+    io.out(`  Bajo riesgo para borrar: ${formatBytes(model.totals.lowRisk)} en ${countOf(model.totals.lowRiskCount, 'ítem', 'ítems')}`);
+    io.out(`  Riesgo medio, para revisar: ${formatBytes(model.totals.medium)} en ${countOf(model.totals.mediumCount, 'ítem', 'ítems')}`);
     io.out(`  HTML:     ${base}.html`);
     io.out(`  Markdown: ${base}.md`);
     if (values.open) {

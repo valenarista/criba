@@ -1,7 +1,7 @@
 // Informe HTML autocontenido: sin recursos externos (CSS y JS en línea), así se abre sin red y
 // nada sale de la PC.
 import type { Candidate } from '../classify/types.ts';
-import { formatBytes, formatCount, formatDate, formatDelta } from '../util/format.ts';
+import { countOf, formatBytes, formatCount, formatDate, formatDelta } from '../util/format.ts';
 import { recoverableOf, SMALL_KEEP_BYTES, sortedReasons, type ReportGroup, type ReportModel } from './model.ts';
 
 export function escapeHtml(value: string): string {
@@ -14,6 +14,11 @@ export function escapeHtml(value: string): string {
 }
 
 const e = escapeHtml;
+
+/** Ruta escapada que, si no entra, se corta después de una barra y no en medio de un nombre. */
+function pathHtml(value: string): string {
+  return e(value).replaceAll('\\', '\\<wbr>');
+}
 
 const RISK_RANK = { bajo: 0, medio: 1, alto: 2 } as const;
 
@@ -93,7 +98,7 @@ th[aria-sort="ascending"]::after { content: " ↑"; opacity: 1; }
 th[aria-sort="descending"]::after { content: " ↓"; opacity: 1; }
 td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.col-path { min-width: 220px; max-width: 400px; }
-td.col-path > .path { word-break: break-all; }
+td.col-path > .path { overflow-wrap: anywhere; }
 .cmd code { word-break: break-all; }
 td.date { white-space: nowrap; }
 td .sub { display: block; color: var(--muted); font-size: 12px; }
@@ -188,7 +193,7 @@ function sizeCell(candidate: Candidate): string {
   const subs: string[] = [];
   if (candidate.action === 'conservar') subs.push('se conserva');
   else if (candidate.disk !== candidate.freeable) subs.push(`en disco ${formatBytes(candidate.disk)}`);
-  if (candidate.files > 0) subs.push(`${formatCount(candidate.files)} archivos`);
+  if (candidate.files > 0) subs.push(countOf(candidate.files, 'archivo', 'archivos'));
   return `<td class="num" data-value="${candidate.action === 'conservar' ? candidate.disk : recoverable}">${e(main)}${subs.map((sub) => `<span class="sub">${e(sub)}</span>`).join('')}</td>`;
 }
 
@@ -201,7 +206,7 @@ function dateCell(ms: number | null): string {
 /** Motivos debajo de la ruta: el principal a la vista y el resto desplegable. */
 function reasonsBlock(candidate: Candidate): string {
   const reasons = sortedReasons(candidate);
-  const extra = candidate.entries ? [`${formatCount(candidate.entries.length)} entradas concretas.`] : [];
+  const extra = candidate.entries ? [`${countOf(candidate.entries.length, 'entrada concreta', 'entradas concretas')}.`] : [];
   if (reasons.length === 0 && extra.length === 0) return '';
   const [first, ...rest] = reasons;
   const items = [...rest.map((reason) => `<li><span class="kind">${e(KIND_LABEL[reason.kind] ?? reason.kind)}</span>${e(reason.text)}</li>`), ...extra.map((text) => `<li>${e(text)}</li>`)];
@@ -222,7 +227,7 @@ function candidateRow(candidate: Candidate): string {
   ].join('');
   return [
     `<tr class="${candidate.action}" data-risk="${candidate.risk}" data-action="${candidate.action}" data-small="${small ? 1 : 0}" data-text="${e(text)}" id="${e(candidate.id)}">`,
-    `<td class="col-path"><span class="path">${e(candidate.path)}</span>${scope ? `<span class="sub">${e(scope)}</span>` : ''}${reasonsBlock(candidate)}</td>`,
+    `<td class="col-path"><span class="path">${pathHtml(candidate.path)}</span>${scope ? `<span class="sub">${e(scope)}</span>` : ''}${reasonsBlock(candidate)}</td>`,
     sizeCell(candidate),
     `<td class="num date" data-value="${candidate.newestMtime ?? 0}">${dateCell(candidate.newestMtime)}</td>`,
     `<td class="what">${what}</td>`,
@@ -259,7 +264,7 @@ function groupMeta(group: ReportGroup): string {
       ].filter(Boolean);
       return `<li><span class="path">${e(member.root)}</span> — ${e(state.join(' · '))}</li>`;
     });
-    parts.push(`<details><summary>${worktrees.length} worktrees y submódulos</summary><ul>${items.join('')}</ul></details>`);
+    parts.push(`<details><summary>${countOf(worktrees.length, 'worktree o submódulo', 'worktrees y submódulos')}</summary><ul>${items.join('')}</ul></details>`);
   }
   if (summary.externalPaths.length > 0) {
     const items = summary.externalPaths.map((external) => {
@@ -267,7 +272,7 @@ function groupMeta(group: ReportGroup): string {
       const where = first ? ` — ${e(first.source)}${first.line !== null ? `:${first.line}` : ''}${external.references.length > 1 ? ` y ${external.references.length - 1} más` : ''}` : '';
       return `<li><span class="path">${e(external.path)}</span>${external.what ? ` (${e(external.what)})` : ''}${where}</li>`;
     });
-    parts.push(`<details><summary>${summary.externalPaths.length} carpetas externas que nombra</summary><ul>${items.join('')}</ul></details>`);
+    parts.push(`<details><summary>${countOf(summary.externalPaths.length, 'carpeta externa', 'carpetas externas')} que nombra</summary><ul>${items.join('')}</ul></details>`);
   }
   return `<div class="group-meta">${parts.join('')}</div>`;
 }
@@ -277,7 +282,7 @@ function groupSection(group: ReportGroup): string {
   const rows = group.candidates.map(candidateRow).join('');
   return [
     `<details class="group" open id="grupo-${e(summary.key.replace(/[^a-z0-9]+/gi, '-'))}">`,
-    `<summary><h2>${e(summary.title)}</h2><span class="totals">Recuperable <b>${e(formatBytes(group.recoverable))}</b> · bajo riesgo <b>${e(formatBytes(group.lowRisk))}</b> · ${group.candidates.length} ítems</span></summary>`,
+    `<summary><h2>${e(summary.title)}</h2><span class="totals">Recuperable <b>${e(formatBytes(group.recoverable))}</b> · bajo riesgo <b>${e(formatBytes(group.lowRisk))}</b> · ${countOf(group.candidates.length, 'ítem', 'ítems')}</span></summary>`,
     groupMeta(group),
     '<div class="table-wrap"><table>',
     '<thead><tr><th data-sort>Ruta</th><th data-sort>Tamaño</th><th data-sort>Última modificación</th><th>Qué es</th><th>Se regenera</th><th data-sort>Riesgo</th><th>Copia o evidencia</th><th data-sort>Acción sugerida</th></tr></thead>',
@@ -295,8 +300,8 @@ export function renderHtml(model: ReportModel): string {
     snapshot.volumeFree !== null && snapshot.volumeTotal !== null
       ? `<div class="card"><div class="label">Libre ahora</div><div class="value">${e(formatBytes(snapshot.volumeFree))}</div><div class="sub">de ${e(formatBytes(snapshot.volumeTotal))}</div></div>`
       : '',
-    `<div class="card low"><div class="label">Bajo riesgo para borrar</div><div class="value">${e(formatBytes(model.totals.lowRisk))}</div><div class="sub">${model.totals.lowRiskCount} ítems</div></div>`,
-    `<div class="card mid"><div class="label">Riesgo medio, para revisar</div><div class="value">${e(formatBytes(model.totals.medium))}</div><div class="sub">${model.totals.mediumCount} ítems</div></div>`,
+    `<div class="card low"><div class="label">Bajo riesgo para borrar</div><div class="value">${e(formatBytes(model.totals.lowRisk))}</div><div class="sub">${countOf(model.totals.lowRiskCount, 'ítem', 'ítems')}</div></div>`,
+    `<div class="card mid"><div class="label">Riesgo medio, para revisar</div><div class="value">${e(formatBytes(model.totals.medium))}</div><div class="sub">${countOf(model.totals.mediumCount, 'ítem', 'ítems')}</div></div>`,
     volume
       ? `<div class="card"><div class="label">Espacio no explicado</div><div class="value">${e(formatBytes(volume.unexplained))}</div><div class="sub">${model.unexplainedDelta !== null && model.previous ? `${e(formatDelta(model.unexplainedDelta))} desde la foto #${model.previous.id}` : 'sin foto anterior para comparar'}</div></div>`
       : '',
@@ -316,7 +321,7 @@ export function renderHtml(model: ReportModel): string {
       ? `<table><thead><tr><th>Carpeta</th><th>Creció (propio)</th><th>Total</th><th>Ahora</th><th>Estado</th></tr></thead><tbody>${model.growth
           .map(
             (change) =>
-              `<tr><td class="col-path"><span class="path">${e(change.path)}</span></td><td class="num">${e(formatDelta(change.own))}</td><td class="num">${e(formatDelta(change.delta))}</td><td class="num">${change.after === null ? '—' : e(formatBytes(change.after))}</td><td>${e(change.status)}</td></tr>`,
+              `<tr><td class="col-path"><span class="path">${pathHtml(change.path)}</span></td><td class="num">${e(formatDelta(change.own))}</td><td class="num">${e(formatDelta(change.delta))}</td><td class="num">${change.after === null ? '—' : e(formatBytes(change.after))}</td><td>${e(change.status)}</td></tr>`,
           )
           .join('')}</tbody></table>`
       : '<p>Ninguna carpeta creció 100 MiB o más.</p>'
@@ -377,7 +382,7 @@ ${zones}
 ${volume ? `<section class="block"><h3>Espacio no explicado</h3><p>Usado ${e(formatBytes(volume.used))} − escaneado ${e(formatBytes(volume.scanned))} − archivos de sistema ${e(formatBytes(volume.systemFiles))} = <b>${e(formatBytes(volume.unexplained))}</b>. Incluye metadatos de NTFS, puntos de restauración, almacenamiento reservado y carpetas sin acceso. Lo útil es cómo cambia entre fotos.</p></section>` : ''}
 <section class="block final" id="final">
 <h3>Total y orden propuesto</h3>
-<p>Bajo riesgo para borrar: <span class="big">${e(formatBytes(model.totals.lowRisk))}</span> en ${model.totals.lowRiskCount} ítems. Riesgo medio, para revisar con el agente de cada repo: ${e(formatBytes(model.totals.medium))} en ${model.totals.mediumCount} ítems.</p>
+<p>Bajo riesgo para borrar: <span class="big">${e(formatBytes(model.totals.lowRisk))}</span> en ${countOf(model.totals.lowRiskCount, 'ítem', 'ítems')}. Riesgo medio, para revisar con el agente de cada repo: ${e(formatBytes(model.totals.medium))} en ${countOf(model.totals.mediumCount, 'ítem', 'ítems')}.</p>
 <ol class="plan">${plan}</ol>
 <p class="meta">Nada se borra sin tu confirmación ítem por ítem («criba delete»).</p>
 </section>

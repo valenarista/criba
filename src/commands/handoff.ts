@@ -11,7 +11,7 @@ import { buildHandoffMessage, chooseAgent, newLote } from '../handoff/message.ts
 import { importVerdicts } from '../handoff/verdicts.ts';
 import { SMALL_KEEP_BYTES } from '../report/model.ts';
 import { dataDir, type Store } from '../store/db.ts';
-import { formatDate } from '../util/format.ts';
+import { countOf, formatDate } from '../util/format.ts';
 import { openStore, parse, parseId, requireSnapshot, UsageError } from './common.ts';
 
 const execFileAsync = promisify(execFile);
@@ -237,7 +237,7 @@ export async function importCommand(args: string[], io: Io): Promise<number> {
       io.out('');
     }
     const imported = results.reduce((sum, result) => sum + result.verdicts.length, 0);
-    io.out(`${imported} veredictos importados. Nada se borró: «criba delete» los muestra al pedir tu confirmación.`);
+    io.out(`${countOf(imported, 'veredicto importado', 'veredictos importados')}. Nada se borró: «criba delete» los muestra al pedir tu confirmación.`);
     return failed ? 1 : 0;
   } finally {
     store.close();

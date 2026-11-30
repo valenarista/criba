@@ -32,7 +32,7 @@ import type { Action, Conditions, GeneralRule, ProjectRules, Risk, RuleScope } f
 import { DirFlag } from '../scan/types.ts';
 import type { DirStatRow, SnapshotRow, Store } from '../store/db.ts';
 import { expandEnv } from '../system/env.ts';
-import { formatBytes, formatDate } from '../util/format.ts';
+import { countOf, formatBytes, formatCount, formatDate } from '../util/format.ts';
 import { isDriveRoot, normalizePath, pathKey } from '../util/paths.ts';
 import { DirIndex } from './dir-index.ts';
 import {
@@ -298,8 +298,12 @@ export async function analyzeSnapshot(store: Store, snapshot: SnapshotRow, optio
   }
   for (const reference of options.environmentRefs ?? (await environmentReferences())) references.push(tag(reference, null));
   for (const reference of options.userConfigRefs ?? (await userConfigReferences())) references.push(tag(reference, null));
-  if (skippedCloud > 0) warnings.push(`${skippedCloud} archivos de repos están solo en la nube (OneDrive) y no se leyeron para buscar referencias.`);
-  if (ignoredReferences > 0) warnings.push(`${ignoredReferences} referencias se ignoraron por «ignore_references» de algún .criba.yml.`);
+  if (skippedCloud > 0) warnings.push(
+      skippedCloud === 1
+        ? 'Un archivo de un repo está solo en la nube (OneDrive) y no se leyó para buscar referencias.'
+        : `${formatCount(skippedCloud)} archivos de repos están solo en la nube (OneDrive) y no se leyeron para buscar referencias.`,
+    );
+  if (ignoredReferences > 0) warnings.push(`${ignoredReferences === 1 ? 'Una referencia se ignoró' : `${formatCount(ignoredReferences)} referencias se ignoraron`} por «ignore_references» de algún .criba.yml.`);
 
   // ── Carpetas genéricas (nunca son «carpeta externa» de un repo) ──────────────
   const generic = new Set<string>();
@@ -571,7 +575,7 @@ export async function analyzeSnapshot(store: Store, snapshot: SnapshotRow, optio
           newestMtime: newest || null,
           maxPathLength,
           entries,
-          reasons: [{ kind: 'info', text: `${entries.length} entradas sin cambios hace más de ${match.olderThanDays} días; las más nuevas se conservan.` }],
+          reasons: [{ kind: 'info', text: `${countOf(entries.length, 'entrada', 'entradas')} sin cambios hace más de ${match.olderThanDays} días; las más nuevas se conservan.` }],
         });
         break;
       }
@@ -641,7 +645,7 @@ export async function analyzeSnapshot(store: Store, snapshot: SnapshotRow, optio
               blocked = true;
             }
             if (state.dirtyFiles > 0) {
-              reasons.push({ kind: 'protección', text: `Tiene ${state.dirtyFiles} archivos con cambios sin commitear.` });
+              reasons.push({ kind: 'protección', text: `Tiene ${countOf(state.dirtyFiles, 'archivo', 'archivos')} con cambios sin commitear.` });
               blocked = true;
             }
             if ((state.unpushed ?? 0) > 0 && state.merged !== 'sí') {
@@ -966,7 +970,7 @@ export async function analyzeSnapshot(store: Store, snapshot: SnapshotRow, optio
     }
     const outbound = links.filter((link) => insideKey(link.key, key) && link.targetKey && !insideKey(link.targetKey, key));
     if (outbound.length > 0) {
-      reasons.push({ kind: 'info', text: `Contiene ${outbound.length} enlaces hacia afuera; se quitan sin tocar su destino.` });
+      reasons.push({ kind: 'info', text: `Contiene ${countOf(outbound.length, 'enlace', 'enlaces')} hacia afuera; ${outbound.length === 1 ? 'se quita' : 'se quitan'} sin tocar su destino.` });
     }
 
     // Herramientas adentro, aunque el nombre no lo diga.

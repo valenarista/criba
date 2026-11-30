@@ -3,7 +3,7 @@ import { analyzeSnapshot, totalFreeable } from '../classify/analyze.ts';
 import type { Analysis, Candidate, GroupSummary, Reason } from '../classify/types.ts';
 import type { Io } from '../cli/io.ts';
 import { renderTable } from '../cli/table.ts';
-import { formatBytes, formatCount, formatDate, formatDuration } from '../util/format.ts';
+import { countOf, formatBytes, formatCount, formatDate, formatDuration } from '../util/format.ts';
 import { openStore, parse, parseId, requireSnapshot } from './common.ts';
 
 export const ANALYZE_HELP = `criba analyze — agrupa por repositorio y clasifica qué se puede recuperar (solo lectura)
@@ -60,7 +60,7 @@ function printGroup(group: GroupSummary, candidates: Candidate[], io: Io, all: b
 
 export function printAnalysis(analysis: Analysis, io: Io, filter: string | undefined, all: boolean): void {
   io.out(
-    `Análisis #${analysis.id ?? '—'} de la foto #${analysis.snapshotId} (${analysis.root}) · ${analysis.stats.repos} repos y worktrees · ${formatCount(analysis.stats.references)} referencias en ${formatCount(analysis.stats.filesRead)} archivos · ${formatDuration(analysis.stats.durationMs)}`,
+    `Análisis #${analysis.id ?? '—'} de la foto #${analysis.snapshotId} (${analysis.root}) · ${analysis.stats.repos} repos y worktrees · ${countOf(analysis.stats.references, 'referencia', 'referencias')} en ${countOf(analysis.stats.filesRead, 'archivo', 'archivos')} · ${formatDuration(analysis.stats.durationMs)}`,
   );
   for (const warning of analysis.warnings) io.out(`⚠ ${warning}`);
   const needle = filter?.toLowerCase();
@@ -73,8 +73,8 @@ export function printAnalysis(analysis: Analysis, io: Io, filter: string | undef
   const low = analysis.candidates.filter((candidate) => candidate.risk === 'bajo' && candidate.action === 'borrar');
   const medium = analysis.candidates.filter((candidate) => candidate.risk === 'medio' && candidate.action !== 'conservar');
   io.out('');
-  io.out(`Bajo riesgo para borrar: ${formatBytes(totalFreeable(low))} en ${low.length} candidatos.`);
-  io.out(`Riesgo medio (revisar antes): ${formatBytes(totalFreeable(medium))} en ${medium.length} candidatos.`);
+  io.out(`Bajo riesgo para borrar: ${formatBytes(totalFreeable(low))} en ${countOf(low.length, 'candidato', 'candidatos')}.`);
+  io.out(`Riesgo medio (revisar antes): ${formatBytes(totalFreeable(medium))} en ${countOf(medium.length, 'candidato', 'candidatos')}.`);
 }
 
 export async function analyzeCommand(args: string[], io: Io): Promise<number> {

@@ -3,7 +3,7 @@ import { printSnapshotSummary } from '../cli/describe.ts';
 import type { Io } from '../cli/io.ts';
 import { compareSnapshots } from '../diff/diff.ts';
 import { DEFAULT_MIN_DIR_BYTES, DEFAULT_MIN_FILE_BYTES, takeSnapshot } from '../scan/snapshot.ts';
-import { formatBytes, formatCount, formatDuration, parseSize } from '../util/format.ts';
+import { countOf, formatBytes, formatCount, formatDuration, parseSize } from '../util/format.ts';
 import { truncateMiddle } from '../cli/table.ts';
 import { openStore, parse, UsageError } from './common.ts';
 import { printDiff } from './diff.ts';
@@ -52,7 +52,7 @@ export async function scanCommand(args: string[], io: Io): Promise<number> {
       signal: controller.signal,
       onProgress: (progress) =>
         io.progress(
-          `${formatCount(progress.files)} archivos · ${formatBytes(progress.disk)} · ${formatDuration(progress.elapsedMs)} · ${truncateMiddle(progress.current, 70)}`,
+          `${countOf(progress.files, 'archivo', 'archivos')} · ${formatBytes(progress.disk)} · ${formatDuration(progress.elapsedMs)} · ${truncateMiddle(progress.current, 70)}`,
         ),
     });
     io.endProgress();

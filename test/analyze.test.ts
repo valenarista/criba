@@ -213,7 +213,7 @@ describe('análisis por repositorio', () => {
     assert.equal(merged.action, 'borrar', reasonsOf(merged));
     assert.equal(merged.command, `git worktree remove "${tree.path('worktrees', 'wt-merged')}"`);
     assert.match(reasonsOf(merged), /ya está integrada/);
-    assert.match(reasonsOf(merged), /enlaces hacia afuera/);
+    assert.match(reasonsOf(merged), /1 enlace hacia afuera; se quita sin tocar su destino/);
   });
 
   it('un worktree con trabajo sin integrar o sin commitear se conserva', () => {
@@ -300,7 +300,7 @@ describe('análisis por repositorio', () => {
     assert.equal(notes?.action, 'borrar');
     assert.equal(notes?.risk, 'medio');
     assert.match(reasonsOf(notes), /documentación o en evidencia: .*README\.md:1/);
-    assert.ok(analysis.warnings.some((warning) => /1 referencias se ignoraron/.test(warning)), analysis.warnings.join('\n'));
+    assert.ok(analysis.warnings.some((warning) => /Una referencia se ignoró/.test(warning)), analysis.warnings.join('\n'));
     assert.doesNotMatch(reasonsOf(find('home\\.cache\\modelos')), /ejemplo\.ps1/);
   });
 

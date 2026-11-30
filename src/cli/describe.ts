@@ -2,7 +2,7 @@
 import { DirFlag } from '../scan/types.ts';
 import { volumeAccounting } from '../scan/snapshot.ts';
 import type { SnapshotRow, SnapshotStatus, Store } from '../store/db.ts';
-import { formatBytes, formatCount, formatDate, formatDuration } from '../util/format.ts';
+import { countOf, formatBytes, formatCount, formatDate, formatDuration } from '../util/format.ts';
 import type { Io } from './io.ts';
 import { renderPairs, renderTable } from './table.ts';
 
@@ -46,11 +46,11 @@ export function printSnapshotSummary(store: Store, snapshot: SnapshotRow, io: Io
   }
   pairs.push([
     'Escaneado',
-    `${formatBytes(snapshot.disk)} en disco (${formatBytes(snapshot.logical)} lógicos) · ${formatCount(snapshot.files)} archivos · ${formatCount(snapshot.dirs)} carpetas`,
+    `${formatBytes(snapshot.disk)} en disco (${formatBytes(snapshot.logical)} lógicos) · ${countOf(snapshot.files, 'archivo', 'archivos')} · ${countOf(snapshot.dirs, 'carpeta', 'carpetas')}`,
   ]);
   pairs.push(['Enlaces duros', `${formatBytes(snapshot.hardlinked)} en disco, contados una sola vez y fuera de «liberable»`]);
   pairs.push(['Enlaces', `${formatCount(snapshot.links)} symlinks y junctions registrados con su destino, sin seguirlos`]);
-  pairs.push(['Sin acceso', `${formatCount(snapshot.errors)} rutas no se pudieron leer (detalle: criba errors ${snapshot.id})`]);
+  pairs.push(['Sin acceso', `${snapshot.errors === 1 ? '1 ruta no se pudo leer' : `${formatCount(snapshot.errors)} rutas no se pudieron leer`} (detalle: criba errors ${snapshot.id})`]);
   const accounting = volumeAccounting(snapshot);
   if (snapshot.system?.systemFiles.length) {
     pairs.push([

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { formatBytes, formatDate, formatDelta, formatDuration, parseSize } from '../src/util/format.ts';
+import { countOf, formatBytes, formatDate, formatDelta, formatDuration, parseSize } from '../src/util/format.ts';
 import { truncateMiddle } from '../src/cli/table.ts';
 import {
   childPath,
@@ -39,6 +39,12 @@ describe('formatos', () => {
     assert.equal(formatDuration(42_000), '42 s');
     assert.equal(formatDuration(192_000), '3 min 12 s');
     assert.equal(formatDuration(3_900_000), '1 h 5 min');
+  });
+
+  it('concuerda el plural con la cantidad', () => {
+    assert.equal(countOf(1, 'archivo', 'archivos'), '1 archivo');
+    assert.equal(countOf(0, 'archivo', 'archivos'), '0 archivos');
+    assert.equal(countOf(1234, 'ítem', 'ítems'), '1.234 ítems');
   });
 
   it('recorta por el medio', () => {

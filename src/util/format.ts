@@ -25,6 +25,11 @@ export function formatCount(value: number): string {
   return integer.format(value);
 }
 
+/** «1 archivo», «2 archivos», «1.234 archivos». */
+export function countOf(value: number, singular: string, plural: string): string {
+  return `${formatCount(value)} ${value === 1 ? singular : plural}`;
+}
+
 export function formatPercent(ratio: number): string {
   return `${integer.format(ratio * 100)} %`;
 }

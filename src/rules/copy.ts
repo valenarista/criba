@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { isCloudOnly } from '../repos/references.ts';
+import { countOf } from '../util/format.ts';
 import { globFiles } from './patterns.ts';
 
 export interface CopyCheck {
@@ -57,7 +58,7 @@ export async function checkCopyMatches(source: string, copy: string): Promise<Co
   const ok = sources.length > 0 && verified === sources.length;
   let detail: string;
   if (sources.length === 0) detail = 'No hay archivos de origen que coincidan con el patrón.';
-  else if (ok) detail = `SHA-256 verificado: ${verified} de ${sources.length} archivos tienen copia idéntica.`;
+  else if (ok) detail = `SHA-256 verificado: ${verified} de ${countOf(sources.length, 'archivo', 'archivos')} ${verified === 1 ? 'tiene' : 'tienen'} copia idéntica.`;
   else
     detail = `SHA-256: ${verified} de ${sources.length} con copia idéntica; ${missing.length} sin copia${
       unverifiable.length ? `, ${unverifiable.length} no verificables (solo en la nube o sin acceso)` : ''

@@ -1,6 +1,6 @@
 // Informe en Markdown, con el mismo contenido que el HTML.
 import type { Candidate } from '../classify/types.ts';
-import { formatBytes, formatDate, formatDelta } from '../util/format.ts';
+import { countOf, formatBytes, formatDate, formatDelta } from '../util/format.ts';
 import { SMALL_KEEP_BYTES, sortedReasons, type ReportGroup, type ReportModel } from './model.ts';
 
 /** Celda de tabla: sin saltos de línea ni «|». */
@@ -51,7 +51,7 @@ function group(model: ReportGroup): string[] {
     '',
   );
   const hidden = model.candidates.length - shown.length;
-  if (hidden > 0) lines.push(`_${hidden} ítems más se conservan y miden menos de ${formatBytes(SMALL_KEEP_BYTES)}; están en el informe HTML._`, '');
+  if (hidden > 0) lines.push(`_${hidden === 1 ? '1 ítem más se conserva y mide' : `${hidden} ítems más se conservan y miden`} menos de ${formatBytes(SMALL_KEEP_BYTES)}; están en el informe HTML._`, '');
   return lines;
 }
 
@@ -66,8 +66,8 @@ export function renderMarkdown(model: ReportModel): string {
   if (snapshot.volumeTotal !== null && snapshot.volumeFree !== null) {
     lines.push(`- Libre ahora: **${formatBytes(snapshot.volumeFree)}** de ${formatBytes(snapshot.volumeTotal)}`);
   }
-  lines.push(`- Bajo riesgo para borrar: **${formatBytes(model.totals.lowRisk)}** en ${model.totals.lowRiskCount} ítems`);
-  lines.push(`- Riesgo medio, para revisar: **${formatBytes(model.totals.medium)}** en ${model.totals.mediumCount} ítems`);
+  lines.push(`- Bajo riesgo para borrar: **${formatBytes(model.totals.lowRisk)}** en ${countOf(model.totals.lowRiskCount, 'ítem', 'ítems')}`);
+  lines.push(`- Riesgo medio, para revisar: **${formatBytes(model.totals.medium)}** en ${countOf(model.totals.mediumCount, 'ítem', 'ítems')}`);
   if (model.volume) {
     const delta = model.unexplainedDelta !== null && model.previous ? ` (${formatDelta(model.unexplainedDelta)} desde la foto #${model.previous.id})` : '';
     lines.push(`- Espacio no explicado: ${formatBytes(model.volume.unexplained)}${delta}`);
@@ -98,7 +98,7 @@ export function renderMarkdown(model: ReportModel): string {
   lines.push('');
 
   lines.push('## Total y orden propuesto', '');
-  lines.push(`Bajo riesgo para borrar: **${formatBytes(model.totals.lowRisk)}** en ${model.totals.lowRiskCount} ítems. Riesgo medio: ${formatBytes(model.totals.medium)} en ${model.totals.mediumCount} ítems.`, '');
+  lines.push(`Bajo riesgo para borrar: **${formatBytes(model.totals.lowRisk)}** en ${countOf(model.totals.lowRiskCount, 'ítem', 'ítems')}. Riesgo medio: ${formatBytes(model.totals.medium)} en ${countOf(model.totals.mediumCount, 'ítem', 'ítems')}.`, '');
   model.plan.forEach((step, index) => {
     lines.push(`${index + 1}. **${step.title}**${step.bytes ? ` (${formatBytes(step.bytes)})` : ''}: ${step.detail}`);
     const items = step.candidates.slice(0, 12);

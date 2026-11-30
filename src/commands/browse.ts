@@ -2,7 +2,7 @@
 import { describeFlags, snapshotTitle, STATUS_LABELS } from '../cli/describe.ts';
 import type { Io } from '../cli/io.ts';
 import { renderTable } from '../cli/table.ts';
-import { formatBytes, formatCount, formatDate, formatDuration } from '../util/format.ts';
+import { countOf, formatBytes, formatCount, formatDate, formatDuration } from '../util/format.ts';
 import { isSameOrInside, normalizePath } from '../util/paths.ts';
 import { openStore, parse, parseId, requireSnapshot, UsageError } from './common.ts';
 
@@ -75,7 +75,7 @@ export async function topCommand(args: string[], io: Io): Promise<number> {
       return 0;
     }
     io.out(
-      `${target}: ${formatBytes(self.disk)} en disco · ${formatBytes(self.freeable)} liberable · ${formatCount(self.files)} archivos · más reciente ${formatDate(self.newestMtime)}`,
+      `${target}: ${formatBytes(self.disk)} en disco · ${formatBytes(self.freeable)} liberable · ${countOf(self.files, 'archivo', 'archivos')} · más reciente ${formatDate(self.newestMtime)}`,
     );
     const children = store.childDirs(snapshot.id, self.pathId, limit);
     const listed = children.reduce((sum, row) => sum + row.disk, 0);
