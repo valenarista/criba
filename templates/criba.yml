@@ -1,0 +1,44 @@
+# .criba.yml: reglas de Criba para este proyecto. Va en la raíz del repo.
+# Las claves van en inglés; los comentarios, en el idioma que quieras.
+# Formato completo: https://github.com/valenarista/criba/blob/master/docs/diseño.md#cribayml
+#
+# Precedencia: lo que este archivo protege > lo que descarta > las reglas generales de Criba.
+# Los patrones son relativos a la raíz del repo o absolutos, y aceptan variables (%VAR%) y
+# globs (*, **). Para activar un ejemplo, sacale el «# » del principio de cada línea.
+version: 1
+
+# Evidencia: nunca sale como «borrar»; como mucho se propone moverla, con tu aprobación.
+evidence:
+  - artifacts/**
+
+# Herramientas compartidas que usa el proyecto (JDK, SDK, Gradle…): siempre «conservar».
+# shared_tools:
+#   - C:/ejemplo/jdk-21
+
+# Carpetas de afuera que pertenecen a este proyecto: aparecen en su bloque del informe.
+# external_paths:
+#   - path: C:/ejemplo/miapp-build
+#     what: Salida de Gradle fuera del repo
+
+# Qué se puede descartar y con qué condición. Las condiciones de «when» se combinan con Y:
+#   · inactive_days: N    sin cambios en los últimos N días
+#   · older_than_days: N  más viejo que N días
+#   · branch_merged: true la rama del worktree ya está integrada
+#   · copy_matches        cada archivo de «source» tiene una copia idéntica (SHA-256) en «copy»
+# discard:
+#   - path: C:/ejemplo/miapp-build
+#     what: Copia de build fuera del repo
+#     regenerate: ./gradlew assembleRelease
+#     when:
+#       copy_matches: { source: "C:/ejemplo/miapp-build/**/*.apk", copy: "artifacts/**/*.apk" }
+#   - path: capturas/viejas
+#     action: mover   # «borrar» (por defecto) o «mover»
+#     when: { older_than_days: 90 }
+
+# Rutas que se conservan siempre, aunque una regla general diga otra cosa.
+# keep:
+#   - data/**
+
+# Archivos cuyas rutas no son usos reales (documentación, ejemplos): no protegen nada.
+# ignore_references:
+#   - docs/**

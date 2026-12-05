@@ -31,6 +31,9 @@ Aprobado el 29/11/2026.
 | `node:sqlite` | SQLite 3.50.2 sin flag (aviso experimental) | Sin dependencias nativas |
 | `robocopy /MIR` desde carpeta vacía | **Siguió una junction y borró el contenido del destino, incluso con `/XJ`, `/XJD` y `/XJF`** | No es el método principal de borrado |
 | `fs.rm` recursivo | Quitó la junction sin tocar el destino | Método principal de borrado |
+| `Remove-Item -Recurse -Force`, `rmdir /s /q`, `del /s` (PowerShell 5.1.26100) | Ninguno siguió la junction; el destino quedó intacto | La skill los admite, pero igual quita antes los enlaces internos |
+| `Remove-Item` sin `-Recurse` sobre una junction | Pide confirmación aunque se use `-Confirm:$false` | Un agente queda colgado: la skill lo prohíbe |
+| `dir /AL /S` para listar enlaces | **Sigue las junctions** y recorre ciclos hasta el límite de la ruta | La skill usa `Get-ChildItem -Recurse -Attributes ReparsePoint`, que no los sigue |
 | `pagefile.sys`, `hiberfil.sys` | `lstat` falla con `EPERM`; `dir /a /-c` da el tamaño sin admin | Tamaños de sistema sin administrador |
 
 ## Decisiones
@@ -63,6 +66,9 @@ src/rules/            reglas generales y .criba.yml                             
 src/classify/         candidatos, riesgo, acción y evidencias                   (fase 2)
 src/report/           HTML autocontenido y Markdown                             (fase 3)
 src/handoff/          mensajes para agentes e importación de veredictos         (fase 4)
+src/setup/            instalación de la skill, el fragmento y la plantilla      (fase 5)
+skill/SKILL.md        skill de Claude Code                                      (fase 5)
+templates/            fragmento para AGENTS.md y plantilla de .criba.yml        (fase 5)
 src/delete/           bloqueos, uso, hashes, ejecución y diario                 (fase 6)
 test/                 node:test con árboles sintéticos en carpetas temporales
 scripts/demo.ts       disco sintético e informe de ejemplo (npm run demo)
@@ -220,7 +226,34 @@ patrones son relativos a la raíz del repo o absolutos, con variables y globs.
 - Los ids de candidato son estables para la misma ruta y regla, así un veredicto sigue valiendo
   en análisis posteriores.
 
-## 7. Borrado con aprobación (fase 6)
+## 7. Skill, fragmento y plantilla (`criba setup` y `criba init`)
+
+- **`skill/SKILL.md`**: skill de Claude Code con las reglas, las lecciones, el procedimiento
+  (medir, foto, análisis, comprobaciones, propuesta en tabla, borrado ítem por ítem, informe
+  final), las comprobaciones por ruta, los niveles de riesgo, los comandos oficiales, las zonas
+  que requieren administrador y cómo responder un mensaje de `criba handoff`. Funciona aunque
+  Criba no esté instalada: las mismas comprobaciones, a mano y con comandos de solo lectura.
+- **Borrado mientras no exista `criba delete`:** la skill deja borrar solo con un «sí» por
+  ítem, después de volver a comprobar todo, con el comando oficial si existe o quitando primero
+  los enlaces internos (`rmdir` sin `/s`) y después `Remove-Item -Recurse -Force`. Si
+  `criba delete` existe, lo usa.
+- **`templates/AGENTS.criba.md`**: lo mismo, condensado para Codex u otros agentes, entre
+  `<!-- criba:inicio -->` y `<!-- criba:fin -->`. No nombra rutas: en el AGENTS.md de un
+  proyecto contarían como usos reales (un test lo verifica).
+- **`templates/criba.yml`**: plantilla comentada. Activa solo `version` y `evidence`; los
+  demás ejemplos usan rutas ficticias (`C:/ejemplo/…`), porque Criba lee `.criba.yml` también
+  como fuente de referencias.
+- **`criba setup claude`** instala la skill en `$CLAUDE_CONFIG_DIR/skills/criba` o
+  `~/.claude/skills/criba`; si la instalada era distinta, la guarda en `SKILL.md.bak`.
+  **`criba setup codex [archivo]`** agrega o actualiza el fragmento entre los marcadores (por
+  defecto en `$CODEX_HOME/AGENTS.md` o `~/.codex/AGENTS.md`, que Codex lee en todos los
+  proyectos), respetando el resto del archivo y sus finales de línea. **`criba init`** crea el
+  `.criba.yml` en la raíz del repo y nunca pisa uno existente. Los tres aceptan `--print`.
+- Los tests verifican que la skill y el fragmento solo nombran comandos que existen y los
+  nombres de comprobación que acepta `criba import`, y que la plantilla es válida con y sin los
+  ejemplos activados.
+
+## 8. Borrado con aprobación (fase 6)
 
 Solo interactivo, ítem por ítem, sin opción para saltear la confirmación: re-lectura y
 comparación con la foto, enlaces, bloqueos compartidos, procesos y sonda de renombrado,

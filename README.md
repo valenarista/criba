@@ -46,6 +46,8 @@ cada uno es hoy una regla con su test:
   búsqueda, y el mismo contenido en Markdown.
 - **Revisión con agentes.** `criba handoff` escribe un mensaje para el agente de cada repo con
   los candidatos y su evidencia; `criba import` valida los veredictos que devuelve.
+- **Reglas para agentes.** Una skill de Claude Code y un fragmento para AGENTS.md con el mismo
+  procedimiento, para que cualquier agente limpie con las mismas precauciones.
 
 ## Garantías
 
@@ -92,6 +94,9 @@ criba analyze                  # agrupa por repositorio y clasifica qué se pued
 criba report --open            # informe en HTML y Markdown, y lo abre en el navegador
 criba handoff                  # un mensaje por repo para que su agente revise los candidatos
 criba import respuesta.md      # importa los veredictos del agente (borrar / conservar / dudoso)
+criba init                     # crea un .criba.yml comentado en la raíz del repo
+criba setup claude             # instala la skill de Claude Code
+criba setup codex              # agrega las instrucciones al AGENTS.md global de Codex
 ```
 
 `criba <comando> --help` muestra las opciones de cada uno. Los datos quedan en
@@ -113,7 +118,24 @@ discard:                              # qué se descarta y con qué condición
       copy_matches: { source: "C:/miapp-build/**/*.apk", copy: "artifacts/**/*.apk" }
 ```
 
-Formato completo en [docs/diseño.md](docs/diseño.md#cribayml).
+`criba init` crea uno a partir de la [plantilla](templates/criba.yml), con todas las claves
+explicadas. Formato completo en [docs/diseño.md](docs/diseño.md#cribayml).
+
+### Con agentes (Claude Code, Codex)
+
+Criba trae las mismas reglas para que un agente limpie el disco sin romper nada, aunque Criba
+no esté instalada en esa PC:
+
+- **[Skill de Claude Code](skill/SKILL.md)**: `criba setup claude` la instala en
+  `~/.claude/skills/criba`. Se activa cuando pedís liberar espacio o qué se puede borrar, y
+  cuando llega un mensaje de `criba handoff`.
+- **[Fragmento para AGENTS.md](templates/AGENTS.criba.md)**: `criba setup codex` lo agrega a
+  `~/.codex/AGENTS.md`, o al AGENTS.md que indiques, entre marcadores que permiten
+  actualizarlo sin tocar el resto del archivo.
+
+Con esas reglas, el agente comprueba referencias, enlaces, worktrees, actividad y evidencia
+antes de proponer una ruta, y borra solo con tu «sí» para cada ítem. Nunca usa
+`robocopy /MIR` para borrar ni `dir /S` para listar enlaces: los dos siguen las junctions.
 
 ## Cómo funciona
 
@@ -143,7 +165,7 @@ MVP en desarrollo, por fases:
 - [x] Repos, referencias, reglas y clasificación (`analyze`)
 - [x] Informe HTML y Markdown (`report`)
 - [x] Mensajes para agentes e importación de veredictos (`handoff`, `import`)
-- [ ] Skill de Claude Code, fragmento para AGENTS.md y plantilla de `.criba.yml`
+- [x] Skill de Claude Code, fragmento para AGENTS.md y plantilla de `.criba.yml` (`setup`, `init`)
 - [ ] Borrado con aprobación ítem por ítem (`delete`)
 
 ## Desarrollo

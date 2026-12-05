@@ -3,6 +3,9 @@
 Guía para los agentes (Claude Code, Codex y otros) que trabajan en este repositorio.
 `CLAUDE.md` la importa, así que es la única fuente.
 
+**Canario:** empezá cada respuesta con 🐤. Así se ve que leíste este archivo; si falta, el agente
+no lo cargó o lo perdió de contexto.
+
 ## El proyecto
 
 Criba es una CLI local para Windows que audita el disco y propone qué se puede borrar sin
@@ -76,6 +79,7 @@ Criba existe porque una limpieza rompió builds. Estas reglas no se negocian:
 | `src/repos/`, `src/system/` | Git, referencias, detectores, sesiones de agentes, entorno |
 | `src/rules/`, `src/classify/` | Reglas generales, `.criba.yml` y clasificación |
 | `src/report/`, `src/handoff/` | Informe HTML y Markdown, mensajes y veredictos |
+| `src/setup/`, `skill/`, `templates/` | Skill de Claude Code, fragmento para AGENTS.md, plantilla de `.criba.yml` y su instalación |
 | `scripts/` | Demo sobre un disco sintético |
 | `test/` | Tests con `node:test` y el generador de árboles sintéticos |
 
@@ -87,6 +91,9 @@ Criba existe porque una limpieza rompió builds. Estas reglas no se negocian:
 - El análisis se aísla del entorno real con las opciones `home`, `env`, `environmentRefs` y
   `userConfigRefs` de `analyzeSnapshot`.
 - Cada protección nueva (algo que nunca debe salir como «borrar») lleva su test.
+- Si cambian las reglas, los comandos o el formato de los veredictos, actualizá
+  `skill/SKILL.md` y `templates/AGENTS.criba.md`. Los tests de `test/setup.test.ts` verifican
+  que solo nombren comandos y comprobaciones que existen y que el fragmento no tenga rutas.
 
 ## Commits
 
