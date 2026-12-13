@@ -48,15 +48,27 @@ cada uno es hoy una regla con su test:
   los candidatos y su evidencia; `criba import` valida los veredictos que devuelve.
 - **Reglas para agentes.** Una skill de Claude Code y un fragmento para AGENTS.md con el mismo
   procedimiento, para que cualquier agente limpie con las mismas precauciones.
+- **Borrado con aprobación.** `criba delete` vuelve a comprobar cada ruta justo antes y pregunta
+  por cada una. Revisa:
+  - enlaces de adentro y de afuera;
+  - procesos y sesiones de agentes;
+  - estado de git y hashes de las copias;
+  - reservas de otras sesiones.
+
+  Usa el comando oficial cuando existe y anota todo en un diario.
 
 ## Garantías
 
 - El escaneo y el análisis solo leen: no crean, mueven ni borran nada fuera de
   `%LOCALAPPDATA%\criba\`.
 - No hay red ni telemetría. Git consulta solo las refs locales.
-- Por ahora ningún comando borra. El borrado (fase 6) va a ser interactivo y por ítem, y vuelve a
-  verificar cada ruta justo antes. Va a usar `fs.rm`, porque `robocopy /MIR` sigue las junctions
-  y borra el destino aunque se use `/XJ` (lo verificamos al diseñar).
+- Solo `criba delete` borra.
+  - **Cuándo:** con tu «sí» para cada ítem, en una terminal interactiva y sin opción para
+    saltear la confirmación.
+  - **Qué no toca:** lo de riesgo alto nunca se ofrece.
+  - **Cómo:** usa `fs.rm` después de quitar los enlaces internos, nunca `robocopy /MIR`, que
+    sigue las junctions y borra el destino aunque se use `/XJ` (lo verificamos al diseñar).
+  - **Si algo está en uso:** avisa y sigue con el ítem siguiente; no cierra procesos.
 
 ## Requisitos
 
@@ -94,6 +106,9 @@ criba analyze                  # agrupa por repositorio y clasifica qué se pued
 criba report --open            # informe en HTML y Markdown, y lo abre en el navegador
 criba handoff                  # un mensaje por repo para que su agente revise los candidatos
 criba import respuesta.md      # importa los veredictos del agente (borrar / conservar / dudoso)
+criba delete --plan            # comprueba todo en el momento y muestra qué pasaría, sin borrar
+criba delete                   # borra con tu aprobación, ítem por ítem
+criba delete --diario          # lo último que se borró
 criba init                     # crea un .criba.yml comentado en la raíz del repo
 criba setup claude             # instala la skill de Claude Code
 criba setup codex              # agrega las instrucciones al AGENTS.md global de Codex
@@ -134,14 +149,17 @@ no esté instalada en esa PC:
   actualizarlo sin tocar el resto del archivo.
 
 Con esas reglas, el agente comprueba referencias, enlaces, worktrees, actividad y evidencia
-antes de proponer una ruta, y borra solo con tu «sí» para cada ítem. Nunca usa
-`robocopy /MIR` para borrar ni `dir /S` para listar enlaces: los dos siguen las junctions.
+antes de proponer una ruta. Si Criba está instalada, no borra: corre `criba delete --plan` y te
+pasa el comando para que lo corras vos (`criba delete` se niega a correr sin una terminal
+interactiva). Sin Criba, borra solo con tu «sí» para cada ítem, y nunca usa `robocopy /MIR`
+para borrar ni `dir /S` para listar enlaces: los dos siguen las junctions.
 
 ## Cómo funciona
 
 ```
 scan ──► foto (SQLite) ──► analyze ──► report   (HTML y Markdown)
-                             │    └──► handoff  ──► agente del repo ──► import
+                             │    ├──► handoff  ──► agente del repo ──► import
+                             │    └──► delete   (comprueba, pregunta, borra y anota)
           repos, referencias, detectores, reglas y .criba.yml
 ```
 
@@ -153,6 +171,12 @@ scan ──► foto (SQLite) ──► analyze ──► report   (HTML y Markdo
    candidato riesgo, acción y motivos. Lo que protege el proyecto pesa más que lo que descarta,
    y eso pesa más que las reglas generales.
 3. **`report`** y **`handoff`** presentan ese análisis a una persona o a un agente.
+4. **`delete`** analiza de nuevo y, por cada candidato «borrar», vuelve a medir el subárbol y
+   comprueba enlaces, procesos, sesiones, git y hashes. Muestra una ficha y pregunta.
+   - **Riesgo medio, un agente en contra u OneDrive:** pide escribir el nombre de la carpeta.
+   - **Borrado:** reserva la ruta, la renombra (si algo está abierto adentro, falla y avisa),
+     quita los enlaces internos y borra.
+   - **Al terminar:** compara el espacio liberado con lo esperado.
 
 El diseño completo, con las decisiones y las comprobaciones previas en Windows, está en
 [docs/diseño.md](docs/diseño.md).
@@ -166,7 +190,7 @@ MVP en desarrollo, por fases:
 - [x] Informe HTML y Markdown (`report`)
 - [x] Mensajes para agentes e importación de veredictos (`handoff`, `import`)
 - [x] Skill de Claude Code, fragmento para AGENTS.md y plantilla de `.criba.yml` (`setup`, `init`)
-- [ ] Borrado con aprobación ítem por ítem (`delete`)
+- [x] Borrado con aprobación ítem por ítem (`delete`)
 
 ## Desarrollo
 

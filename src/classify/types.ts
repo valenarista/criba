@@ -37,6 +37,10 @@ export interface Candidate {
   processes: string[];
   /** Para «old-entries»: las entradas concretas que se borrarían. */
   entries?: string[];
+  /** Si la actividad reciente protege la ruta (falso en cachés). Sin el dato, criba delete asume que sí. */
+  activityMatters?: boolean;
+  /** Patrones absolutos de «copy_matches», para volver a verificar los hashes antes de borrar. */
+  copyMatches?: { source: string; copy: string };
 }
 
 export interface GroupMember {

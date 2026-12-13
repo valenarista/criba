@@ -33,7 +33,13 @@ un mensaje de `criba handoff`.
 Si Criba está instalada, usá `criba scan`, `criba analyze` y `criba report --open`. Lo de riesgo
 medio de cada repo se revisa con su agente mediante `criba handoff`.
 
-**Borrado, ítem por ítem** (si existe `criba delete`, usalo):
+**Borrado con Criba instalada:**
+
+- No borres vos. Corré `criba delete --plan`: comprueba todo en el momento sin borrar.
+- Pasale al usuario el comando `criba delete <ids>` que muestra, para que lo corra en su
+  terminal. Pregunta por cada ítem y desde una sesión de agente se niega.
+
+**Borrado sin Criba, ítem por ítem:**
 
 1. Mostrá la ruta, el tamaño, qué es, cómo se regenera y el comando exacto. Esperá el «sí».
 2. Volvé a comprobar todo justo antes.

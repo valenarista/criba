@@ -35,12 +35,17 @@ Aprobado el 29/11/2026.
 | `Remove-Item` sin `-Recurse` sobre una junction | Pide confirmación aunque se use `-Confirm:$false` | Un agente queda colgado: la skill lo prohíbe |
 | `dir /AL /S` para listar enlaces | **Sigue las junctions** y recorre ciclos hasta el límite de la ruta | La skill usa `Get-ChildItem -Recurse -Attributes ReparsePoint`, que no los sigue |
 | `pagefile.sys`, `hiberfil.sys` | `lstat` falla con `EPERM`; `dir /a /-c` da el tamaño sin admin | Tamaños de sistema sin administrador |
+| Renombrar una carpeta que es el directorio actual de otro proceso | `EBUSY` | La sonda detecta también terminales abiertas adentro |
+| `fs.unlink` sobre una junction | Quita el enlace; el destino queda intacto | Así se quitan los enlaces internos antes de borrar |
+| `git worktree remove` (Git 2.55) con una junction adentro | No la sigue, pero deja la carpeta con la junction y sale con código 0 | Criba quita antes los enlaces internos y termina con `fs.rm` lo que quede |
+| `git worktree remove` sin `--force` | Acepta archivos ignorados (`node_modules`); se niega si hay cambios o archivos sin versionar | Se usa sin `--force` |
+| `Get-CimInstance Win32_Process` sin admin | 0,7 s; ruta y línea de comandos solo de los procesos del usuario | Alcanza para ver programas del usuario que corren desde la carpeta |
+| `process.kill(pid, 0)` | Distingue un proceso vivo de uno que ya no existe | Reservas viejas de sesiones que terminaron mal |
 
 ## Decisiones
 
-- **Borrado:** `fs.rm` como método principal. `robocopy /MIR` solo como respaldo si `fs.rm`
-  falla, y únicamente después de quitar todos los enlaces internos y volver a verificar justo
-  antes de ejecutarlo.
+- **Borrado:** `fs.rm`, sin `robocopy` ni siquiera como respaldo: `fs.rm` maneja rutas de más
+  de 400 caracteres y robocopy es el único método probado que sigue las junctions (sección 8).
 - **`.criba.yml`:** claves técnicas en inglés, comentarios en español.
 - **Datos:** `%LOCALAPPDATA%\criba\` (`criba.db`, `locks\`, `informes\`, `handoff\`,
   `diario.jsonl`). `CRIBA_HOME` lo cambia (tests).
@@ -69,7 +74,7 @@ src/handoff/          mensajes para agentes e importación de veredictos        
 src/setup/            instalación de la skill, el fragmento y la plantilla      (fase 5)
 skill/SKILL.md        skill de Claude Code                                      (fase 5)
 templates/            fragmento para AGENTS.md y plantilla de .criba.yml        (fase 5)
-src/delete/           bloqueos, uso, hashes, ejecución y diario                 (fase 6)
+src/delete/           comprobaciones, reservas, procesos, ejecución y diario    (fase 6)
 test/                 node:test con árboles sintéticos en carpetas temporales
 scripts/demo.ts       disco sintético e informe de ejemplo (npm run demo)
 ```
@@ -233,10 +238,12 @@ patrones son relativos a la raíz del repo o absolutos, con variables y globs.
   final), las comprobaciones por ruta, los niveles de riesgo, los comandos oficiales, las zonas
   que requieren administrador y cómo responder un mensaje de `criba handoff`. Funciona aunque
   Criba no esté instalada: las mismas comprobaciones, a mano y con comandos de solo lectura.
-- **Borrado mientras no exista `criba delete`:** la skill deja borrar solo con un «sí» por
-  ítem, después de volver a comprobar todo, con el comando oficial si existe o quitando primero
-  los enlaces internos (`rmdir` sin `/s`) y después `Remove-Item -Recurse -Force`. Si
-  `criba delete` existe, lo usa.
+- **Borrado:** con Criba instalada, el agente no borra. Corre `criba delete --plan` y le pasa a
+  la persona el comando para su terminal. Sin Criba, la skill deja borrar solo con un «sí» por
+  ítem y después de volver a comprobar todo:
+  - con el comando oficial, si existe;
+  - si no, quitando primero los enlaces internos (`rmdir` sin `/s`) y después con
+    `Remove-Item -Recurse -Force`.
 - **`templates/AGENTS.criba.md`**: lo mismo, condensado para Codex u otros agentes, entre
   `<!-- criba:inicio -->` y `<!-- criba:fin -->`. No nombra rutas: en el AGENTS.md de un
   proyecto contarían como usos reales (un test lo verifica).
@@ -253,12 +260,86 @@ patrones son relativos a la raíz del repo o absolutos, con variables y globs.
   nombres de comprobación que acepta `criba import`, y que la plantilla es válida con y sin los
   ejemplos activados.
 
-## 8. Borrado con aprobación (fase 6)
+## 8. Borrado con aprobación (`criba delete`)
 
-Solo interactivo, ítem por ítem, sin opción para saltear la confirmación: re-lectura y
-comparación con la foto, enlaces, bloqueos compartidos, procesos y sonda de renombrado,
-destinos de junctions, hashes en el momento, diario, comando oficial o `fs.rm`, y espacio libre
-real antes y después. Durante el desarrollo solo se prueba sobre carpetas temporales.
+Solo interactivo, ítem por ítem, sin opción para saltear la confirmación. Durante el desarrollo
+solo se prueba sobre carpetas temporales.
+
+- **Qué entra:** los candidatos con acción «borrar» del análisis que se hace al empezar. Lo que
+  se conserva (riesgo alto) nunca: no hay opción que lo habilite, y un veredicto «borrar» de un
+  agente sobre algo protegido tampoco. «mover» se lista como salteado (fuera del MVP). Por
+  defecto recorre todo, bajo riesgo primero y después por espacio recuperable; se acota con ids
+  (`criba delete c5f1fbcce`), `--group` y `--risk`.
+- **Al empezar:** la foto tiene que tener menos de 24 h (si no, pide `criba scan`), porque los
+  tamaños y los enlaces que apuntan adentro salen de ella. Se analiza de nuevo para leer en el
+  momento referencias, git y sesiones, se mide el espacio libre y se ofrece terminar lo que
+  quedó a medio borrar.
+- **Comprobaciones por ítem, justo antes de preguntar.** Si una falla, el ítem no se ofrece y
+  queda en el diario como bloqueado.
+
+  | Comprobación | Bloquea si… |
+  |---|---|
+  | Existe y es del mismo tipo | la ruta ahora es un enlace (Criba no borra enlaces sueltos) o cambió de tipo; si ya no existe, se saltea |
+  | Re-escaneo en solo lectura del subárbol | lo liberable creció más del 10 % o hay archivos más nuevos que la foto; en cachés (sin actividad que importe) solo avisa. También si hay carpetas que no se pueden listar |
+  | Enlaces desde afuera: los de la foto, releídos, y los de la raíz de cada repo y worktree, leídos en el momento | alguno sigue apuntando adentro |
+  | Enlaces de adentro | nunca: se quitan primero, solo el enlace |
+  | Reservas en `locks\` | otra sesión viva reservó la ruta, una de adentro o una que la contiene |
+  | Procesos (`Win32_Process`) | uno corre desde adentro o la nombra en su línea de comandos, o está abierto uno de los que pide cerrar la regla (`java.exe`, `chrome.exe`…). Si no se pueden listar, también |
+  | Sesiones de Claude Code o Codex | hubo actividad en el repo en los últimos 7 días (la misma regla del análisis, leída de nuevo antes de cada ítem) |
+  | Git, si es un worktree | cambios sin commitear, rama sin integrar o commits sin push |
+  | `copy_matches` | algún SHA-256 no coincide, recalculado en el momento |
+  | Guarda final | es la raíz de un disco, el perfil, AppData, Escritorio, Documentos, Descargas, OneDrive, Temp, Program Files, ProgramData, Windows, un repo (o algo que contenga uno), la carpeta de datos de Criba o la de su instalación |
+
+- **Confirmación:** antes de preguntar muestra una ficha con la ruta, el tamaño medido, qué es,
+  cómo se regenera, los motivos, el veredicto del agente y el método exacto. Después pregunta
+  `¿Borrar? [s/N/q]`: Enter es «no» y `q` termina. No hay «sí a todo» ni `--yes`.
+  - **Reforzada** (escribir el nombre de la carpeta) si:
+    - es riesgo medio sin un veredicto «borrar» del agente del repo;
+    - un agente dijo «conservar» o «dudoso»;
+    - está en OneDrive.
+  - Si pasaron más de 2 minutos desde las comprobaciones, se repiten antes de ejecutar.
+- **Ejecución:**
+  1. **Reserva:** `locks\<hash>.lock` creado en exclusiva, con pid, sesión y ruta. Después de
+     crearla se vuelve a mirar: si otra reserva viva que se superpone es más vieja, se cede. Las
+     de procesos que ya no existen se limpian al empezar.
+  2. **Método:**
+     - **Comando oficial** de la regla: corre tal cual (cmd o PowerShell); se mide el espacio
+       antes y después.
+     - **Worktree:**
+       1. Sonda: renombrar y volver al nombre original.
+       2. Quitar los enlaces internos.
+       3. `git worktree remove` sin `--force`, desde el repo principal. Si git se niega, se
+          respeta.
+       4. Si deja la carpeta, terminar con `fs.rm`.
+     - **Carpeta:**
+       1. Renombrar a `<nombre>.criba-borrando`. Si falla con `EPERM` o `EBUSY`, algo está
+          abierto adentro: se avisa y se sigue con el ítem siguiente, sin cerrar nada.
+       2. Quitar cada enlace interno, solo el enlace.
+       3. `fs.rm` recursivo.
+     - **Archivo:** `fs.rm` del archivo.
+     - **Temp** (entradas viejas): cada entrada por separado, con las mismas comprobaciones. Las
+       que están en uso o cambiaron se saltean y el ítem queda como «parcial».
+  3. **Si falla a mitad**, la carpeta queda como `.criba-borrando` (no se devuelve a su nombre:
+     sería un `node_modules` roto con el nombre de siempre) y el próximo `criba delete` ofrece
+     terminarla.
+  4. Se suelta la reserva y se mide el espacio libre.
+- **Diario:** `diario.jsonl`, una línea por ítem, con:
+  - fecha, sesión, análisis e id;
+  - ruta, regla, método y comando;
+  - tamaño en la foto y medido, y espacio libre antes y después;
+  - resultado (borrado, parcial, fallo, en uso, bloqueado, salteado o ya no existe) con sus
+    motivos;
+  - tipo de confirmación y veredicto del agente;
+  - enlaces quitados, con su destino, para poder recrearlos.
+
+  `criba delete --diario` muestra lo último.
+- **Al final:** liberado real (diferencia del espacio libre) contra lo esperado (lo liberable
+  medido), con las causas posibles de una diferencia grande: enlaces duros, lo que el comando
+  oficial no quitó y otros programas que escribieron mientras tanto.
+- **Quién lo corre:** exige una terminal interactiva (entrada estándar TTY) y sin ella se niega.
+  `criba delete --plan` hace las mismas comprobaciones sin reservar, sin sonda, sin borrar y sin
+  escribir el diario, y termina con el comando para que lo corra la persona. La skill y el
+  fragmento usan `--plan`: un agente que confirma por chat puede confirmarse solo.
 
 ## Zonas que requieren administrador (solo se informan)
 
