@@ -848,6 +848,7 @@ export async function analyzeSnapshot(store: Store, snapshot: SnapshotRow, optio
     let risk: Risk = spec.risk;
     let action: Action = spec.action;
     let copyOrEvidence: string | null = null;
+    let copyMatches: Candidate['copyMatches'];
     const groupKey = item.forceGroup ?? groupOf(item.path);
     const block = (text: string, kind: 'protección' | 'riesgo' = 'protección'): void => {
       reasons.push({ kind, text });
@@ -876,6 +877,7 @@ export async function analyzeSnapshot(store: Store, snapshot: SnapshotRow, optio
       if (!sourcePattern || !copyPattern) failed.push('copy_matches usa una variable que no existe.');
       else {
         const check = await checkCopyMatches(sourcePattern, copyPattern);
+        copyMatches = { source: sourcePattern, copy: copyPattern };
         if (check.ok) {
           copyOrEvidence = check.detail;
           reasons.push({ kind: 'info', text: check.detail });
@@ -1036,6 +1038,8 @@ export async function analyzeSnapshot(store: Store, snapshot: SnapshotRow, optio
       note: spec.note,
       processes: spec.processes,
       ...(item.entries ? { entries: item.entries } : {}),
+      activityMatters: spec.activityMatters,
+      ...(copyMatches ? { copyMatches } : {}),
     });
   }
 

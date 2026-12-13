@@ -51,7 +51,8 @@ hacé las mismas comprobaciones a mano con comandos de solo lectura.
 4. **Presentá la propuesta en una tabla:** ruta, tamaño, qué es, si se regenera, riesgo, copia
    o evidencia y acción sugerida (borrar / mover / conservar). Ordenala por espacio recuperable
    y cerrá con el total de bajo riesgo.
-5. **Borrá ítem por ítem**, solo lo aprobado (sección «Borrado»).
+5. **Borrá ítem por ítem**, solo lo aprobado (sección «Borrado»). Con Criba lo borra el
+   usuario con `criba delete`; vos corrés `criba delete --plan`.
 6. **Informá** el espacio libre real después, qué se borró y qué no, y por qué.
 
 ## Comprobaciones antes de proponer una ruta
@@ -110,8 +111,18 @@ hacé las mismas comprobaciones a mano con comandos de solo lectura.
 
 ## Borrado
 
-Si `criba delete --help` responde, usá `criba delete`: hace estos pasos con bloqueos
-compartidos, hashes y un diario. Si no, para cada ítem aprobado:
+**Si Criba está instalada, no borres vos.** Corré `criba delete --plan`:
+
+- Vuelve a analizar y comprueba cada ítem en el momento (enlaces, procesos, sesiones, git,
+  hashes y reservas de otras sesiones).
+- No borra nada y termina con el comando `criba delete <ids>`.
+
+Mostrale el resultado al usuario y pasale ese comando para que lo corra en su terminal.
+`criba delete` pregunta por cada ítem, solo corre en una terminal interactiva (desde una sesión
+de agente se niega), anota todo en un diario (`criba delete --diario`) y ofrece terminar lo que
+haya quedado a medio borrar. Si la foto tiene más de 24 h, pide `criba scan` antes.
+
+Si Criba no está instalada, para cada ítem aprobado:
 
 1. **Mostrá** la ruta, el tamaño, qué es, cómo se regenera y el comando exacto que vas a correr.
    Esperá el «sí» para ese ítem.

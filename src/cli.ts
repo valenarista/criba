@@ -3,6 +3,7 @@ import { consoleIo, type Io } from './cli/io.ts';
 import { ANALYZE_HELP, analyzeCommand } from './commands/analyze.ts';
 import { ERRORS_HELP, errorsCommand, SNAPSHOTS_HELP, snapshotsCommand, TOP_HELP, topCommand } from './commands/browse.ts';
 import { UsageError } from './commands/common.ts';
+import { DELETE_HELP, deleteCommand } from './commands/delete.ts';
 import { DIFF_HELP, diffCommand } from './commands/diff.ts';
 import { HANDOFF_HELP, handoffCommand, IMPORT_HELP, importCommand } from './commands/handoff.ts';
 import { REPORT_HELP, reportCommand } from './commands/report.ts';
@@ -21,6 +22,7 @@ export const COMMANDS: Record<string, Command> = {
   report: { run: reportCommand, help: REPORT_HELP, summary: 'informe en HTML y Markdown' },
   handoff: { run: handoffCommand, help: HANDOFF_HELP, summary: 'mensaje para el agente de cada repo' },
   import: { run: importCommand, help: IMPORT_HELP, summary: 'importar los veredictos de los agentes' },
+  delete: { run: deleteCommand, help: DELETE_HELP, summary: 'borrar con tu aprobación, ítem por ítem' },
   init: { run: initCommand, help: INIT_HELP, summary: 'crear un .criba.yml comentado en la raíz del repo' },
   setup: { run: setupCommand, help: SETUP_HELP, summary: 'instalar la skill de Claude Code o el fragmento para Codex' },
 };
@@ -35,7 +37,6 @@ function generalHelp(): string {
     '',
     ...lines,
     '',
-    'Próximamente: delete.',
     'Ayuda de un comando: criba <comando> --help',
   ].join('\n');
 }

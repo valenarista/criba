@@ -36,7 +36,8 @@ Criba existe porque una limpieza rompió builds. Estas reglas no se negocian:
 1. **El disco real es de solo lectura.** Escanear y analizar el disco real está permitido;
    borrar, mover o modificar rutas reales, no, ni siquiera «para probar». Todo lo que borra o
    escribe se prueba sobre árboles sintéticos en carpetas temporales
-   ([test/helpers/tree.ts](test/helpers/tree.ts)).
+   ([test/helpers/tree.ts](test/helpers/tree.ts)). Eso incluye `criba delete`: sobre el disco
+   real, como mucho `--plan`, que no borra.
 2. **El borrado usa `fs.rm`, nunca `robocopy /MIR`:** robocopy sigue las junctions y borra el
    contenido del destino aunque se use `/XJ`. `fs.rm` quita la junction sin tocar el destino.
 3. **Git solo lee los repos que analiza:** `--no-optional-locks`, solo refs locales, sin
@@ -79,6 +80,7 @@ Criba existe porque una limpieza rompió builds. Estas reglas no se negocian:
 | `src/repos/`, `src/system/` | Git, referencias, detectores, sesiones de agentes, entorno |
 | `src/rules/`, `src/classify/` | Reglas generales, `.criba.yml` y clasificación |
 | `src/report/`, `src/handoff/` | Informe HTML y Markdown, mensajes y veredictos |
+| `src/delete/` | Borrado: comprobaciones en el momento, guarda, reservas, procesos, ejecución y diario |
 | `src/setup/`, `skill/`, `templates/` | Skill de Claude Code, fragmento para AGENTS.md, plantilla de `.criba.yml` y su instalación |
 | `scripts/` | Demo sobre un disco sintético |
 | `test/` | Tests con `node:test` y el generador de árboles sintéticos |

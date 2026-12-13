@@ -45,8 +45,8 @@ describe('skill, fragmento y plantilla', () => {
     assert.match(description, /criba handoff/);
   });
 
-  it('solo nombran comandos de Criba que existen (delete llega en la fase 6)', () => {
-    const known = new Set([...Object.keys(COMMANDS), 'delete']);
+  it('solo nombran comandos de Criba que existen', () => {
+    const known = new Set(Object.keys(COMMANDS));
     for (const [name, text] of [['skill', skill], ['fragmento', fragment]] as const) {
       const used = [...text.matchAll(/\bcriba ([a-z]+)\b/g)].map((match) => match[1] ?? '');
       assert.ok(used.length > 0, name);
