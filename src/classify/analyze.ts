@@ -640,7 +640,10 @@ export async function analyzeSnapshot(store: Store, snapshot: SnapshotRow, optio
             if (state.merged === 'sí') reasons.push({ kind: 'info', text: `${subject} ya está ${integrated} en ${target}.` });
             else if (state.merged === 'probable')
               reasons.push({ kind: 'riesgo', text: `${subject} parece ${integrated} por squash en ${target} (los archivos que tocó son idénticos).` });
-            else {
+            else if (state.merged === 'principal') {
+              reasons.push({ kind: 'protección', text: `Está en la rama principal (${state.branch ?? target}): revisalo antes de quitarlo.` });
+              blocked = true;
+            } else {
               reasons.push({ kind: 'protección', text: `${subject} no está ${integrated} en ${target}.` });
               blocked = true;
             }
@@ -654,13 +657,18 @@ export async function analyzeSnapshot(store: Store, snapshot: SnapshotRow, optio
             }
             reasons.push(...state.errors.map((text) => ({ kind: 'info' as const, text: `git: ${text}` })));
           }
-          if (/\\orca\\workspaces\\/i.test(repo.root)) {
-            reasons.push({ kind: 'info', text: 'Lo gestiona Orca: conviene quitarlo desde Orca para que su estado quede al día.' });
+          const managedByOrca = /\\orca\\workspaces\\/i.test(repo.root);
+          if (managedByOrca) {
+            reasons.push({ kind: 'riesgo', text: 'Lo gestiona Orca: conviene quitarlo desde Orca para que su estado quede al día.' });
           }
-          const what = blocked ? 'Worktree con trabajo sin integrar' : spec.what;
+          const what = blocked
+            ? state?.merged === 'principal'
+              ? 'Worktree en la rama principal'
+              : 'Worktree con trabajo sin integrar'
+            : spec.what;
           const spec2: RuleSpec = blocked
             ? { ...spec, what, action: 'conservar', risk: 'alto' }
-            : state?.merged === 'probable'
+            : state?.merged === 'probable' || managedByOrca
               ? { ...spec, risk: 'medio' }
               : spec;
           raw.push({
@@ -972,7 +980,13 @@ export async function analyzeSnapshot(store: Store, snapshot: SnapshotRow, optio
     }
     const outbound = links.filter((link) => insideKey(link.key, key) && link.targetKey && !insideKey(link.targetKey, key));
     if (outbound.length > 0) {
-      reasons.push({ kind: 'info', text: `Contiene ${countOf(outbound.length, 'enlace', 'enlaces')} hacia afuera; ${outbound.length === 1 ? 'se quita' : 'se quitan'} sin tocar su destino.` });
+      reasons.push({
+        kind: 'info',
+        text:
+          spec.command && item.kind !== 'worktree'
+            ? `Contiene ${countOf(outbound.length, 'enlace', 'enlaces')} hacia afuera.`
+            : `Contiene ${countOf(outbound.length, 'enlace', 'enlaces')} hacia afuera; ${outbound.length === 1 ? 'se quita' : 'se quitan'} sin tocar su destino.`,
+      });
     }
 
     // Herramientas adentro, aunque el nombre no lo diga.

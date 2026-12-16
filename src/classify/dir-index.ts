@@ -48,10 +48,10 @@ export class DirIndex {
     return result;
   }
 
-  /** Expande un patrón con segmentos «*» usando solo las carpetas guardadas. */
+  /** Expande un patrón con comodines «*» en segmentos usando solo las carpetas guardadas. */
   expand(pattern: string): DirStatRow[] {
     const parts = pattern.split('\\');
-    const firstGlob = parts.findIndex((part) => part === '*');
+    const firstGlob = parts.findIndex((part) => part.includes('*'));
     if (firstGlob === -1) {
       const row = this.get(pattern);
       return row ? [row] : [];
@@ -60,14 +60,26 @@ export class DirIndex {
       (row): row is DirStatRow => row !== undefined,
     );
     for (const part of parts.slice(firstGlob)) {
+      const matcher = segmentMatcher(part);
       const next: DirStatRow[] = [];
       for (const row of current) {
         for (const child of this.children.get(row.pathId) ?? []) {
-          if (part === '*' || path.win32.basename(child.path).toLowerCase() === part.toLowerCase()) next.push(child);
+          if (matcher(path.win32.basename(child.path))) next.push(child);
         }
       }
       current = next;
     }
     return current;
   }
+}
+
+function segmentMatcher(pattern: string): (name: string) => boolean {
+  if (pattern === '*') return () => true;
+  if (!pattern.includes('*')) {
+    const lower = pattern.toLowerCase();
+    return (name) => name.toLowerCase() === lower;
+  }
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');
+  const regex = new RegExp(`^${escaped}$`, 'i');
+  return (name) => regex.test(name);
 }

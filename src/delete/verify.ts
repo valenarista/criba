@@ -1,7 +1,7 @@
 // Comprobaciones de un candidato justo antes de preguntar (y otra vez antes de ejecutar si pasó
 // tiempo). Todas son de solo lectura: lo que bloquea queda en `blocks` y el ítem no se ofrece.
 import fs from 'node:fs';
-import type { Analysis, Candidate } from '../classify/types.ts';
+import { SYSTEM_GROUP, type Analysis, type Candidate } from '../classify/types.ts';
 import { inspectGit } from '../repos/git.ts';
 import { agentInfoFor, type AgentActivity } from '../repos/sessions.ts';
 import { checkCopyMatches } from '../rules/copy.ts';
@@ -175,7 +175,11 @@ export async function verifyCandidate(ctx: DeleteContext, candidate: Candidate):
     verification.confirmReasons.push(`El agente del repo dijo «${verification.verdict.verdict}»: ${verification.verdict.reason}`);
   }
   if (candidate.risk === 'medio' && verification.verdict?.verdict !== 'borrar') {
-    verification.confirmReasons.push('Es riesgo medio y el agente del repo no confirmó «borrar».');
+    verification.confirmReasons.push(
+      candidate.groupKey === SYSTEM_GROUP
+        ? 'Es riesgo medio: confirmá escribiendo el nombre.'
+        : 'Es riesgo medio y el agente del repo no confirmó «borrar».',
+    );
   }
   const cloud = oneDriveRoot(target, ctx.env);
   if (cloud) verification.confirmReasons.push('Está en OneDrive: borrarlo también lo borra de la nube.');

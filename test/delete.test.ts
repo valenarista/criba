@@ -352,12 +352,16 @@ describe('criba delete: comprobaciones y casos límite', () => {
     const wrong = session([medium, withVerdict], { prompt: scripted(['s', 'otra-cosa', 's']) });
     const result = await wrong.run;
     assert.deepEqual(result.items.map((item) => item.result), ['salteado', 'borrado'], wrong.text());
+    assert.match(wrong.text(), /Es riesgo medio: confirmá escribiendo el nombre/);
+    assert.doesNotMatch(wrong.text(), /agente del repo/);
     assert.match(wrong.text(), /No coincide: no se borra/);
     assert.ok(fs.existsSync(tree.path('medio', 'a.bin')));
     assert.equal(fs.existsSync(tree.path('medio-veredicto')), false);
 
-    const right = session([medium], { prompt: scripted(['s', 'MEDIO']) });
+    const repoMedium = candidate('c0000000b', tree.path('medio'), { risk: 'medio', groupKey: pathKey(appRoot) });
+    const right = session([repoMedium], { prompt: scripted(['s', 'MEDIO']) });
     assert.equal((await right.run).items[0]?.result, 'borrado', right.text());
+    assert.match(right.text(), /agente del repo no confirmó «borrar»/);
     assert.equal(fs.existsSync(tree.path('medio')), false);
   });
 

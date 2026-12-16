@@ -140,11 +140,14 @@ anterior figura como «nueva (o antes < umbral)».
 - **Alto** (cualquiera, y la acción pasa a «conservar»): lo nombra un script o configuración de
   otro repo, el entorno o la configuración del usuario; es destino de una junction o symlink que
   está afuera; es evidencia o está dentro de ella; contiene una herramienta detectada; actividad
-  en los últimos 7 días o sesión de agente reciente; worktree sin integrar, con cambios sin
-  commitear o commits sin push.
+  en los últimos 7 días o sesión de agente reciente; worktree en la rama principal, sin integrar,
+  con cambios sin commitear o commits sin push.
 - **Medio:** regenerable pero caro (Gradle, Maven, Playwright), worktree que parece integrado
-  por squash, instaladores en Descargas, `node_modules` sin lockfile, y cualquier cosa que solo
-  se menciona en documentación (`.md`, `.txt`, salvo CLAUDE.md y AGENTS.md) o en evidencia.
+  por squash o gestionado por Orca (`\orca\workspaces\`), instaladores en Descargas o
+  actualizadores viejos (`*-updater` sin cambios en 30 días), cachés de apps Electron (incluyendo
+  `Partitions\*` y `Crashpad\reports`, nunca `IndexedDB` ni `Local Storage`), `node_modules` sin
+  lockfile, y cualquier cosa que solo se menciona en documentación (`.md`, `.txt`, salvo CLAUDE.md
+  y AGENTS.md) o en evidencia.
 - **Bajo:** caché o temporal con comando oficial o regenerable trivialmente, sin referencias ni
   actividad.
 - Matices: para Temp solo cuentan las referencias a las entradas que se borrarían (la variable
@@ -294,7 +297,7 @@ solo se prueba sobre carpetas temporales.
   cómo se regenera, los motivos, el veredicto del agente y el método exacto. Después pregunta
   `¿Borrar? [s/N/q]`: Enter es «no» y `q` termina. No hay «sí a todo» ni `--yes`.
   - **Reforzada** (escribir el nombre de la carpeta) si:
-    - es riesgo medio sin un veredicto «borrar» del agente del repo;
+    - es riesgo medio (salvo que pertenezca a un repo cuyo agente ya confirmó «borrar»);
     - un agente dijo «conservar» o «dudoso»;
     - está en OneDrive.
   - Si pasaron más de 2 minutos desde las comprobaciones, se repiten antes de ejecutar.
@@ -340,6 +343,12 @@ solo se prueba sobre carpetas temporales.
   `criba delete --plan` hace las mismas comprobaciones sin reservar, sin sonda, sin borrar y sin
   escribir el diario, y termina con el comando para que lo corra la persona. La skill y el
   fragmento usan `--plan`: un agente que confirma por chat puede confirmarse solo.
+- **Límites conocidos:**
+  - Una junction creada después de la foto y fuera de la raíz de un repo o worktree no se ve hasta
+    el próximo escaneo; por eso `criba delete` exige una foto de menos de 24 h.
+  - `criba delete` lee el entorno y la carpeta de usuario reales, así que una demo armada bajo
+    `AppData` cuenta como embebida (para probar `delete` sobre la demo hay que armarla afuera, por
+    ejemplo en `C:\demo`) y las sesiones de agente inventadas en la demo no aplican.
 
 ## Zonas que requieren administrador (solo se informan)
 
