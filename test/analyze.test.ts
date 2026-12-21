@@ -318,3 +318,123 @@ describe('análisis por repositorio', () => {
     assert.equal(ids.size, analysis.candidates.length, 'ids únicos');
   });
 });
+
+describe('protecciones y reglas ajustadas con uso real', () => {
+  let tree: TempTree;
+  let store: Store;
+  let analysis: Analysis;
+  const now = Date.now();
+  const old = new Date(now - 60 * DAY);
+
+  const find = (relative: string): Candidate | undefined =>
+    analysis.candidates.find((candidate) => pathKey(candidate.path) === pathKey(tree.path(relative)));
+  const reasonsOf = (candidate: Candidate | undefined): string => (candidate?.reasons ?? []).map((reason) => reason.text).join(' | ');
+
+  before(async () => {
+    tree = TempTree.create();
+    tree.gitDate = old.toISOString();
+
+    // Repo principal en una rama de trabajo, con un worktree en la rama principal (main)
+    // y otro worktree integrado pero dentro de \orca\workspaces\.
+    tree.file('repos\\web\\package.json', '{"name":"web"}');
+    tree.git('repos\\web', 'init', '-q');
+    tree.git('repos\\web', 'add', '-A');
+    tree.git('repos\\web', 'commit', '-q', '-m', 'inicial');
+    tree.git('repos\\web', 'checkout', '-q', '-b', 'desarrollo');
+    tree.git('repos\\web', 'worktree', 'add', '-q', tree.path('worktrees', 'wt-main'), 'main');
+    tree.git('repos\\web', 'worktree', 'add', '-q', '-b', 'listo', tree.path('home', 'orca', 'workspaces', 'web', 'sala'), 'main');
+
+    // Cachés reales: Electron Partitions, Crashpad, editor derivado, pnpm-cache y actualizadores.
+    tree.file('home\\AppData\\Roaming\\NotasApp\\Partitions\\notas\\Service Worker\\CacheStorage\\blob.bin', 2 * MiB);
+    tree.file('home\\AppData\\Roaming\\NotasApp\\Partitions\\notas\\Cache\\c.bin', 2 * MiB);
+    tree.file('home\\AppData\\Roaming\\NotasApp\\Partitions\\notas\\IndexedDB\\datos.ldb', 2 * MiB);
+    tree.file('home\\AppData\\Roaming\\NotasApp\\Partitions\\notas\\Local Storage\\leveldb.log', 2 * MiB);
+    tree.file('home\\AppData\\Roaming\\NotasApp\\Crashpad\\reports\\fallo.dmp', 2 * MiB);
+    tree.file('home\\AppData\\Roaming\\Antigravity IDE\\CachedData\\v8.bin', 2 * MiB);
+    tree.file('home\\AppData\\Local\\pnpm-cache\\metadata-v1.3\\index.json', 2 * MiB);
+    tree.file('home\\AppData\\Local\\app-vieja-updater\\installer.exe', 2 * MiB);
+    tree.file('home\\AppData\\Local\\app-nueva-updater\\installer.exe', 2 * MiB);
+
+    for (const relative of ['repos', 'worktrees', 'home']) tree.age(relative, old);
+    const recent = new Date(now - 2 * 3_600_000);
+    fs.utimesSync(tree.path('home', 'AppData', 'Local', 'app-nueva-updater', 'installer.exe'), recent, recent);
+
+    store = Store.open(tree.path('datos', 'criba.db'));
+    const { snapshot } = await takeSnapshot(store, { root: tree.root, minDirBytes: MiB, minFileBytes: 100 * MiB, knownChildren: [] });
+    const home = tree.path('home');
+    analysis = await analyzeSnapshot(store, snapshot, {
+      now,
+      home,
+      env: {
+        USERPROFILE: home,
+        LOCALAPPDATA: tree.path('home', 'AppData', 'Local'),
+        APPDATA: tree.path('home', 'AppData', 'Roaming'),
+        OneDrive: '',
+        OneDriveConsumer: '',
+        OneDriveCommercial: '',
+      },
+      environmentRefs: [],
+      userConfigRefs: [],
+      minCandidateBytes: 0,
+      minListBytes: 0,
+    });
+  });
+
+  after(() => {
+    store?.close();
+    tree?.cleanup();
+  });
+
+  it('un worktree en la rama principal se conserva con motivo claro (no dice que no está integrada en sí misma)', () => {
+    const wtMain = find('worktrees\\wt-main');
+    assert.ok(wtMain);
+    assert.equal(wtMain.action, 'conservar');
+    assert.equal(wtMain.risk, 'alto');
+    assert.equal(wtMain.what, 'Worktree en la rama principal');
+    assert.match(reasonsOf(wtMain), /Está en la rama principal \(main\)/);
+    assert.doesNotMatch(reasonsOf(wtMain), /no está integrada en main/);
+  });
+
+  it('un worktree integrado que gestiona Orca sube a riesgo medio', () => {
+    const orcaWt = find('home\\orca\\workspaces\\web\\sala');
+    assert.ok(orcaWt);
+    assert.equal(orcaWt.action, 'borrar', reasonsOf(orcaWt));
+    assert.equal(orcaWt.risk, 'medio');
+    assert.match(reasonsOf(orcaWt), /Lo gestiona Orca/);
+  });
+
+  it('detecta cachés de Electron en Partitions y Crashpad sin tocar IndexedDB ni Local Storage', () => {
+    const sw = find('home\\AppData\\Roaming\\NotasApp\\Partitions\\notas\\Service Worker\\CacheStorage');
+    assert.equal(sw?.ruleId, 'electron-cache');
+    assert.equal(sw?.risk, 'medio');
+    assert.equal(sw?.action, 'borrar');
+    assert.equal(find('home\\AppData\\Roaming\\NotasApp\\Partitions\\notas\\Cache')?.ruleId, 'electron-cache');
+    assert.equal(find('home\\AppData\\Roaming\\NotasApp\\Crashpad\\reports')?.ruleId, 'electron-cache');
+    assert.equal(find('home\\AppData\\Roaming\\NotasApp\\Partitions\\notas\\IndexedDB'), undefined);
+    assert.equal(find('home\\AppData\\Roaming\\NotasApp\\Partitions\\notas\\Local Storage'), undefined);
+  });
+
+  it('cubre Antigravity IDE con protección de proceso y detecta pnpm-cache', () => {
+    const ide = find('home\\AppData\\Roaming\\Antigravity IDE\\CachedData');
+    assert.equal(ide?.ruleId, 'vscode-cache');
+    assert.equal(ide?.risk, 'bajo');
+    assert.ok(ide?.processes.includes('Antigravity IDE.exe'));
+
+    const pnpmCache = find('home\\AppData\\Local\\pnpm-cache');
+    assert.equal(pnpmCache?.ruleId, 'pnpm-cache');
+    assert.equal(pnpmCache?.risk, 'bajo');
+    assert.equal(pnpmCache?.action, 'borrar');
+  });
+
+  it('un actualizador (*-updater) reciente se conserva y uno con más de 30 días sale en riesgo medio', () => {
+    const fresh = find('home\\AppData\\Local\\app-nueva-updater');
+    assert.ok(fresh);
+    assert.equal(fresh.action, 'conservar');
+    assert.equal(fresh.ruleId, 'electron-updater');
+
+    const stale = find('home\\AppData\\Local\\app-vieja-updater');
+    assert.ok(stale);
+    assert.equal(stale.action, 'borrar', reasonsOf(stale));
+    assert.equal(stale.risk, 'medio');
+  });
+});

@@ -1,5 +1,7 @@
 # Criba
 
+[![CI](https://github.com/valenarista/criba/actions/workflows/ci.yml/badge.svg)](https://github.com/valenarista/criba/actions/workflows/ci.yml)
+
 **Auditoría local del disco para decidir qué se puede borrar sin romper nada.**
 
 Criba escanea el disco en solo lectura, agrupa lo que encuentra por repositorio y explica, ítem
@@ -7,6 +9,29 @@ por ítem, qué se puede borrar, con qué riesgo y por qué. Antes de proponer u
 la usa: scripts y configuración de cada repo, variables de entorno, junctions, worktrees de git,
 sesiones de agentes (Claude Code, Codex) y la evidencia que declara cada proyecto. Nada sale de
 la PC.
+
+<details>
+<summary><strong>English overview</strong> — Local Windows disk audit CLI to free space without breaking builds or git worktrees</summary>
+
+**Criba** is a local-only Windows CLI (Node 22.18+ direct TypeScript execution, `node:sqlite`,
+`node:test`, `yaml` as the single runtime dependency) that audits disk usage read-only and
+explains, item by item, what can be safely deleted, with what risk, and why.
+
+- **Safety-first analysis:** scans without following symlinks/junctions, measures real on-disk
+  allocation, deduplicates hardlinks, inspects git worktrees read-only (`--no-optional-locks`),
+  traces path references (`file:line`) across scripts, configs and environment variables, detects
+  toolchains by content (JDK, Gradle, Android SDK, Python…), and respects active Claude Code /
+  Codex sessions and per-project `.criba.yml` rules.
+- **Reports & agent handoff:** generates self-contained HTML and Markdown reports, drafts
+  per-repo review prompts (`criba handoff`), validates agent verdicts (`criba import`), and
+  installs a Claude Code skill or Codex `AGENTS.md` snippet (`criba setup`).
+- **Guarded deletion:** `criba delete` re-verifies every candidate live (links, processes, git,
+  SHA-256 copies, cross-session locks) and requires explicit item-by-item confirmation in an
+  interactive TTY — never `robocopy /MIR`.
+- **Try it safely:** `npm run demo -- --open` builds a synthetic disk in a temp folder, audits it
+  isolated from your real environment, opens the sample report, and cleans up.
+
+</details>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/informe-oscuro.png">
@@ -183,7 +208,7 @@ El diseño completo, con las decisiones y las comprobaciones previas en Windows,
 
 ## Estado
 
-MVP en desarrollo, por fases:
+MVP completo (las 6 fases implementadas):
 
 - [x] Escaneo, fotos y comparación (`scan`, `snapshots`, `top`, `diff`, `errors`)
 - [x] Repos, referencias, reglas y clasificación (`analyze`)

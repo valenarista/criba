@@ -25,12 +25,21 @@ rules:
   - id: pnpm-store
     what: Almacén de paquetes de pnpm
     scope: sistema
-    match: { type: path, paths: ['%LOCALAPPDATA%\pnpm\store'] }
+    match: { type: path, paths: ['%LOCALAPPDATA%\pnpm\store', '%USERPROFILE%\.pnpm-store'] }
     regenerates: Sí, pnpm vuelve a descargar lo que falte.
     risk: bajo
     action: borrar
     command: pnpm store prune
-    note: «pnpm store prune» solo quita paquetes que ningún proyecto usa; los archivos enlazados en node_modules no liberan espacio.
+    note: «pnpm store prune» limpia el almacén activo («pnpm store path») y solo quita paquetes sin uso; los enlaces duros en node_modules no liberan espacio.
+    activity_matters: false
+
+  - id: pnpm-cache
+    what: Caché de metadatos de pnpm
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\pnpm-cache'] }
+    regenerates: Sí, pnpm vuelve a descargar los metadatos al instalar paquetes.
+    risk: bajo
+    action: borrar
     activity_matters: false
 
   - id: yarn-cache
@@ -195,16 +204,26 @@ rules:
         - '%APPDATA%\Code\Code Cache'
         - '%APPDATA%\Code\GPUCache'
         - '%APPDATA%\Code\logs'
+        - '%APPDATA%\Code\Crashpad\reports'
         - '%APPDATA%\Cursor\Cache'
         - '%APPDATA%\Cursor\CachedData'
         - '%APPDATA%\Cursor\Code Cache'
+        - '%APPDATA%\Cursor\Crashpad\reports'
         - '%APPDATA%\Antigravity\Cache'
         - '%APPDATA%\Antigravity\CachedData'
         - '%APPDATA%\Antigravity\Code Cache'
+        - '%APPDATA%\Antigravity\Crashpad\reports'
+        - '%APPDATA%\Antigravity IDE\Cache'
+        - '%APPDATA%\Antigravity IDE\CachedData'
+        - '%APPDATA%\Antigravity IDE\CachedExtensionVSIXs'
+        - '%APPDATA%\Antigravity IDE\Code Cache'
+        - '%APPDATA%\Antigravity IDE\GPUCache'
+        - '%APPDATA%\Antigravity IDE\logs'
+        - '%APPDATA%\Antigravity IDE\Crashpad\reports'
     regenerates: Sí, el editor la vuelve a crear.
     risk: bajo
     action: borrar
-    processes: [Code.exe, Cursor.exe, Antigravity.exe]
+    processes: [Code.exe, Cursor.exe, Antigravity.exe, Antigravity IDE.exe]
     activity_matters: false
 
   - id: electron-cache
@@ -212,12 +231,32 @@ rules:
     scope: sistema
     match:
       type: path
-      paths: ['%APPDATA%\*\Cache', '%APPDATA%\*\Code Cache', '%APPDATA%\*\GPUCache']
+      paths:
+        - '%APPDATA%\*\Cache'
+        - '%APPDATA%\*\Code Cache'
+        - '%APPDATA%\*\GPUCache'
+        - '%APPDATA%\*\Service Worker\CacheStorage'
+        - '%APPDATA%\*\Partitions\*\Cache'
+        - '%APPDATA%\*\Partitions\*\Code Cache'
+        - '%APPDATA%\*\Partitions\*\GPUCache'
+        - '%APPDATA%\*\Partitions\*\Service Worker\CacheStorage'
+        - '%APPDATA%\*\Crashpad\reports'
     regenerates: Sí, la app la vuelve a crear.
     risk: medio
     action: borrar
     note: Cerrá la app antes de borrar.
     activity_matters: false
+
+  - id: electron-updater
+    what: Instalador guardado por un actualizador de escritorio
+    scope: sistema
+    match: { type: path, paths: ['%LOCALAPPDATA%\*-updater'] }
+    when: { inactive_days: 30 }
+    regenerates: Sí, la app vuelve a descargar la actualización cuando haga falta.
+    risk: medio
+    action: borrar
+    note: Solo se propone sin cambios en 30 días, para no borrar una actualización pendiente.
+    activity_matters: true
 
   # ── Temporales y restos ────────────────────────────────────────────────────────
   - id: temp-old
