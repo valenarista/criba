@@ -7,7 +7,9 @@ ignore_references:
   - src/rules/**
   - docs/**
   - test/**
+  - scripts/**
   - README.md
+  - CHANGELOG.md
   - AGENTS.md
   - skill/**
   - templates/**

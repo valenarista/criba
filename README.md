@@ -29,7 +29,9 @@ explains, item by item, what can be safely deleted, with what risk, and why.
   SHA-256 copies, cross-session locks) and requires explicit item-by-item confirmation in an
   interactive TTY — never `robocopy /MIR`.
 - **Try it safely:** `npm run demo -- --open` builds a synthetic disk in a temp folder, audits it
-  isolated from your real environment, opens the sample report, and cleans up.
+  isolated from your real environment, opens the sample report, and cleans up. Add `--delete` to
+  walk through interactive deletion on the synthetic disk (built outside `AppData`, e.g. `C:\demo`,
+  with official commands sandboxed to the demo tree; `--delete --plan` runs non-interactively).
 
 </details>
 
@@ -113,11 +115,19 @@ npm link        # deja disponible el comando «criba»
 ## Probalo sin escanear tu disco
 
 ```powershell
-npm run demo -- --open
+npm run demo -- --open     # informe de ejemplo en el navegador
+npm run demo -- --delete   # sesión interactiva de borrado sobre el disco sintético
 ```
 
-Arma un disco sintético con las cinco situaciones de arriba en una carpeta temporal, lo escanea,
-lo analiza sin leer tu configuración ni tus variables, abre el informe y borra la carpeta.
+Arma un disco sintético con las cinco situaciones de arriba, lo escanea, lo analiza sin leer tu
+configuración ni tus variables, genera el informe y borra la carpeta al terminar. Con `--delete`
+arma la demo fuera de `AppData` (`C:\demo` si está libre) y ejecuta el flujo completo de borrado
+aislado del entorno y de los comandos globales reales; `--delete --plan` corre las comprobaciones
+sin terminal interactiva ni borrado.
+
+<img alt="Sesión interactiva de npm run demo -- --delete --group repos sobre C:\demo: muestra los 5 ítems protegidos que nunca se ofrecen, borra carpetas de bajo riesgo con «s», saltea una con Enter, exige escribir «node_modules» como confirmación reforzada en un proyecto sin lockfile y termina con el resumen de espacio liberado y la ruta del diario." src="docs/img/delete-demo.gif">
+
+<sub>Sesión interactiva generada con <code>npm run demo -- --delete --group repos</code> sobre el disco sintético en <code>C:\demo</code>.</sub>
 
 ## Uso
 
@@ -217,12 +227,15 @@ MVP completo (las 6 fases implementadas):
 - [x] Skill de Claude Code, fragmento para AGENTS.md y plantilla de `.criba.yml` (`setup`, `init`)
 - [x] Borrado con aprobación ítem por ítem (`delete`)
 
+El detalle de cada fase y de los ajustes posteriores está en [CHANGELOG.md](CHANGELOG.md).
+
 ## Desarrollo
 
 ```powershell
-npm run check      # tsc --noEmit + tests
-npm test           # node:test sobre árboles sintéticos en carpetas temporales
-npm run demo       # informe de ejemplo
+npm run check               # tsc --noEmit + tests
+npm test                    # node:test sobre árboles sintéticos en carpetas temporales
+npm run demo                # informe de ejemplo
+npm run demo -- --delete    # sesión interactiva de borrado sobre disco sintético (--plan sin TTY)
 ```
 
 Los tests arman árboles reales en carpetas temporales: junctions, enlaces duros, rutas de más de
