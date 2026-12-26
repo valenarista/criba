@@ -1,34 +1,147 @@
 // Demo de Criba: arma un disco sintético con las lecciones del diseño, lo escanea, lo analiza
-// aislado del entorno real (sin variables, configuración ni sesiones de agentes de esta PC) y
-// genera el informe. Escribe solo en la carpeta de la demo, que borra al terminar, y en --out.
+// aislado del entorno real (sin variables, configuración ni sesiones de agentes de esta PC),
+// genera el informe y opcionalmente corre una sesión de borrado (--delete) sobre ese disco
+// sintético. Escribe solo en la carpeta de la demo (que borra al terminar) y en --out.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { analyzeSnapshot } from '../src/classify/analyze.ts';
+import { consoleIo, type Io } from '../src/cli/io.ts';
+import { consolePrompt } from '../src/commands/delete.ts';
+import type { CommandRunner } from '../src/delete/execute.ts';
+import type { ProcessInfo } from '../src/delete/processes.ts';
+import { runDeleteSession, type DeleteSessionResult, type Prompt } from '../src/delete/session.ts';
 import { renderHtml } from '../src/report/html.ts';
 import { renderMarkdown } from '../src/report/markdown.ts';
 import { buildReportModel } from '../src/report/model.ts';
+import { isEmbeddedLocation } from '../src/repos/git.ts';
 import { encodeClaudeProject } from '../src/repos/sessions.ts';
 import { DEFAULT_MIN_DIR_BYTES, DEFAULT_MIN_FILE_BYTES, takeSnapshot } from '../src/scan/snapshot.ts';
 import { Store } from '../src/store/db.ts';
-import { formatBytes } from '../src/util/format.ts';
+import { countOf, formatBytes } from '../src/util/format.ts';
+import { isSameOrInside, pathKey } from '../src/util/paths.ts';
 import { TempTree } from '../test/helpers/tree.ts';
 
 const HELP = `npm run demo -- [opciones]
 
   --root <carpeta>  dónde armar el disco sintético (no tiene que existir o tiene que estar
-                    vacía); por defecto, una carpeta temporal nueva
-  --out <carpeta>   dónde guardar el informe (por defecto %TEMP%\\criba-demo)
+                    vacía); por defecto, una carpeta temporal nueva (con --delete, fuera de
+                    AppData, por ejemplo C:\\demo)
+  --out <carpeta>   dónde guardar el informe y los datos de la demo (por defecto %TEMP%\\criba-demo)
+  --delete          correr la sesión interactiva de borrado sobre el disco sintético
+  --plan            con --delete: comprobar todo sin reservar ni borrar (no requiere TTY)
+  --risk <nivel>    con --delete: solo «bajo» o solo «medio»
+  --group <texto>   con --delete: solo los repos cuyo nombre o ruta contengan el texto
   --keep            no borrar el disco sintético al terminar
   --open            abrir el HTML en el navegador`;
+
+const DEMO_NOT_INTERACTIVE = [
+  'npm run demo -- --delete pide confirmación ítem por ítem y solo corre en una terminal interactiva.',
+  'Para ver las comprobaciones sin terminal interactiva usá: npm run demo -- --delete --plan',
+].join('\n');
 
 const MiB = 1024 ** 2;
 const DAY = 86_400_000;
 
+export interface DemoOptions {
+  root?: string;
+  out?: string;
+  keep?: boolean;
+  open?: boolean;
+  delete?: boolean;
+  plan?: boolean;
+  risk?: 'bajo' | 'medio';
+  group?: string;
+  /** Solo para tests o capturas controladas. */
+  io?: Io;
+  prompt?: Prompt;
+  now?: number;
+  driveRoot?: string;
+  listProcesses?: () => Promise<ProcessInfo[]>;
+  freeSpace?: (anyPath: string) => Promise<number | null>;
+}
+
+export interface DemoResult {
+  code: number;
+  root?: string;
+  outDir?: string;
+  dbFile?: string;
+  deleteDataDir?: string;
+  deleteResult?: DeleteSessionResult;
+}
+
+/** Variables de entorno sintéticas para aislar el análisis y el borrado de la PC real. */
+export function demoEnvFor(home: string): NodeJS.ProcessEnv {
+  return {
+    USERPROFILE: home,
+    LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    APPDATA: path.join(home, 'AppData', 'Roaming'),
+    TEMP: path.join(home, 'AppData', 'Local', 'Temp'),
+    TMP: path.join(home, 'AppData', 'Local', 'Temp'),
+    OneDrive: '',
+    OneDriveConsumer: '',
+    OneDriveCommercial: '',
+  };
+}
+
+/**
+ * Crea la carpeta para `npm run demo -- --delete` fuera de AppData (por ejemplo `C:\demo`),
+ * contemplando que una demo armada bajo AppData cuenta como embebida para `criba delete` directo.
+ * Nunca toca un `C:\demo` que ya exista; si no tiene permiso en la raíz del disco, cae a `%TEMP%`.
+ */
+export function createDeleteTree(driveRoot?: string): { tree: TempTree; fellBackToTemp: boolean } {
+  const drive = driveRoot ?? path.parse(process.env.SystemDrive ? `${process.env.SystemDrive}\\` : os.tmpdir()).root;
+  const preferred = path.join(drive, 'demo');
+  try {
+    fs.mkdirSync(preferred);
+    return { tree: TempTree.at(preferred), fellBackToTemp: false };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code === 'EEXIST') {
+      try {
+        return { tree: TempTree.at(fs.mkdtempSync(path.join(drive, 'criba-demo-'))), fellBackToTemp: false };
+      } catch (fallbackError) {
+        const fallbackCode = (fallbackError as NodeJS.ErrnoException)?.code;
+        if (fallbackCode === 'EACCES' || fallbackCode === 'EPERM' || fallbackCode === 'EROFS') {
+          return { tree: TempTree.create('criba-demo-'), fellBackToTemp: true };
+        }
+        throw fallbackError;
+      }
+    }
+    if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
+      return { tree: TempTree.create('criba-demo-'), fellBackToTemp: true };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Ejecutor seguro de comandos oficiales para la demo: nunca corre herramientas globales (como
+ * `npm cache clean --force`) contra el sistema real; solo vacía la caché sintética dentro de la demo.
+ */
+export function demoCommandRunner(treeRoot: string, home: string): CommandRunner {
+  const allowed: Record<string, string> = {
+    'npm cache clean --force': path.join(home, 'AppData', 'Local', 'npm-cache'),
+  };
+  return async (command) => {
+    const target = allowed[command];
+    if (!target || !isSameOrInside(target, treeRoot)) {
+      return { code: 1, output: 'Demo aislada: no se ejecutan comandos externos sobre el sistema real.' };
+    }
+    if (fs.existsSync(target)) {
+      for (const entry of fs.readdirSync(target)) {
+        fs.rmSync(path.join(target, entry), { recursive: true, force: true, maxRetries: 3 });
+      }
+    }
+    return { code: 0, output: '' };
+  };
+}
+
 /** Repos, worktrees, cachés y una carpeta externa con un JDK. Devuelve la carpeta de usuario simulada. */
-function buildScenario(tree: TempTree, now: number): string {
+export function buildScenario(tree: TempTree, now: number): string {
   const old = new Date(now - 60 * DAY);
   const recent = new Date(now - 2 * 3_600_000);
   tree.gitDate = old.toISOString();
@@ -102,53 +215,63 @@ function buildScenario(tree: TempTree, now: number): string {
   return tree.path(home);
 }
 
-async function main(): Promise<number> {
-  const { values } = parseArgs({
-    options: {
-      root: { type: 'string' },
-      out: { type: 'string' },
-      keep: { type: 'boolean' },
-      open: { type: 'boolean' },
-      help: { type: 'boolean', short: 'h' },
-    },
-  });
-  if (values.help) {
-    console.log(HELP);
-    return 0;
+export async function runDemo(options: DemoOptions): Promise<DemoResult> {
+  const io = options.io ?? consoleIo();
+  const isDelete = options.delete ?? false;
+  const plan = options.plan ?? false;
+
+  if ((plan || options.risk !== undefined || options.group !== undefined) && !isDelete) {
+    io.err('Las opciones --plan, --risk y --group se usan junto con --delete.');
+    return { code: 2 };
   }
-  const now = Date.now();
-  const tree = values.root ? TempTree.at(path.resolve(values.root)) : TempTree.create('criba-demo-');
-  const outDir = path.resolve(values.out ?? path.join(os.tmpdir(), 'criba-demo'));
+  if (isDelete && !plan && !options.prompt && process.stdin.isTTY !== true) {
+    io.err(DEMO_NOT_INTERACTIVE);
+    return { code: 2 };
+  }
+
+  const now = options.now ?? Date.now();
+  let tree: TempTree;
+  let fellBackToTemp = false;
+  if (options.root) {
+    tree = TempTree.at(path.resolve(options.root));
+  } else if (isDelete) {
+    ({ tree, fellBackToTemp } = createDeleteTree(options.driveRoot));
+  } else {
+    tree = TempTree.create('criba-demo-');
+  }
+
+  const outDir = path.resolve(options.out ?? path.join(os.tmpdir(), 'criba-demo'));
+  if (isSameOrInside(outDir, tree.root) || isSameOrInside(tree.root, outDir)) {
+    if (!options.keep) tree.cleanup();
+    io.err(`--out (${outDir}) no puede superponerse con --root (${tree.root}).`);
+    return { code: 2 };
+  }
+
   fs.mkdirSync(outDir, { recursive: true });
   const dbFile = path.join(outDir, 'criba-demo.db');
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(`${dbFile}${suffix}`, { force: true });
 
   let store: Store | undefined;
   try {
-    console.error(`Armando el disco sintético en ${tree.root}…`);
+    if (fellBackToTemp) {
+      io.err('No se pudo crear la carpeta de la demo fuera de AppData; se usa %TEMP% (la sesión de --delete igual corre aislada).');
+    }
+    io.err(`Armando el disco sintético en ${tree.root}…`);
     const home = buildScenario(tree, now);
+    const demoEnv = demoEnvFor(home);
     store = Store.open(dbFile);
-    console.error('Escaneando…');
+    io.err('Escaneando…');
     const { snapshot } = await takeSnapshot(store, {
       root: tree.root,
       minDirBytes: DEFAULT_MIN_DIR_BYTES,
       minFileBytes: DEFAULT_MIN_FILE_BYTES,
       knownChildren: [],
     });
-    console.error('Analizando…');
+    io.err('Analizando…');
     const analysis = await analyzeSnapshot(store, snapshot, {
       now,
       home,
-      env: {
-        USERPROFILE: home,
-        LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
-        APPDATA: path.join(home, 'AppData', 'Roaming'),
-        TEMP: path.join(home, 'AppData', 'Local', 'Temp'),
-        TMP: path.join(home, 'AppData', 'Local', 'Temp'),
-        OneDrive: '',
-        OneDriveConsumer: '',
-        OneDriveCommercial: '',
-      },
+      env: demoEnv,
       environmentRefs: [],
       userConfigRefs: [],
     });
@@ -157,19 +280,113 @@ async function main(): Promise<number> {
     const base = path.join(outDir, 'informe-demo');
     fs.writeFileSync(`${base}.html`, renderHtml(model), 'utf8');
     fs.writeFileSync(`${base}.md`, renderMarkdown(model), 'utf8');
-    console.log(`Bajo riesgo para borrar: ${formatBytes(model.totals.lowRisk)} en ${model.totals.lowRiskCount} ítems`);
-    console.log(`Riesgo medio, para revisar: ${formatBytes(model.totals.medium)} en ${model.totals.mediumCount} ítems`);
-    console.log(`HTML:     ${base}.html`);
-    console.log(`Markdown: ${base}.md`);
-    if (values.keep) console.log(`Disco sintético: ${tree.root} (base de datos: ${dbFile})`);
-    if (values.open) {
+    io.out(`Bajo riesgo para borrar: ${formatBytes(model.totals.lowRisk)} en ${countOf(model.totals.lowRiskCount, 'ítem', 'ítems')}`);
+    io.out(`Riesgo medio, para revisar: ${formatBytes(model.totals.medium)} en ${countOf(model.totals.mediumCount, 'ítem', 'ítems')}`);
+    if (isDelete) {
+      const kept = analysis.candidates.filter((candidate) => candidate.action === 'conservar');
+      const keptBytes = kept.reduce((sum, candidate) => sum + candidate.disk, 0);
+      io.out(`Protegidos (se conservan y nunca se ofrecen): ${countOf(kept.length, 'ítem', 'ítems')} (${formatBytes(keptBytes)})`);
+    }
+    io.out(`HTML:     ${base}.html`);
+    io.out(`Markdown: ${base}.md`);
+
+    let deleteDataDir: string | undefined;
+    let deleteResult: DeleteSessionResult | undefined;
+    if (isDelete) {
+      deleteDataDir = path.join(outDir, 'criba-delete-demo');
+      fs.rmSync(deleteDataDir, { recursive: true, force: true });
+      fs.mkdirSync(deleteDataDir, { recursive: true });
+      io.out(`Demo aislada en ${tree.root}: nada fuera de esa carpeta se toca (los comandos oficiales solo limpian el disco sintético).`);
+      deleteResult = await runDeleteSession({
+        store,
+        snapshot,
+        analysis,
+        io,
+        dataDir: deleteDataDir,
+        plan,
+        prompt: plan ? undefined : (options.prompt ?? consolePrompt),
+        env: demoEnv,
+        home,
+        runCommand: demoCommandRunner(tree.root, home),
+        ...(options.now !== undefined ? { now: () => options.now as number } : {}),
+        ...(options.risk !== undefined ? { risk: options.risk } : {}),
+        ...(options.group !== undefined ? { group: options.group } : {}),
+        ...(options.listProcesses ? { listProcesses: options.listProcesses } : {}),
+        ...(options.freeSpace ? { freeSpace: options.freeSpace } : {}),
+      });
+      if (plan && !options.keep) {
+        io.out('Para probar el borrado interactivo sobre la demo, corré en una terminal: npm run demo -- --delete');
+      }
+    }
+
+    if (options.keep) {
+      io.out(`Disco sintético: ${tree.root} (base de datos: ${dbFile})`);
+      if (isEmbeddedLocation(tree.root)) {
+        io.out('Nota: esta carpeta está bajo AppData o una ruta de herramientas; si corrés «criba delete» directo sobre la base, los repos cuentan como embebidos (usá --root C:\\demo).');
+      }
+    }
+    if (options.open) {
       spawn('cmd.exe', ['/d', '/c', 'start', '""', `${base}.html`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     }
-    return 0;
+    return {
+      code: 0,
+      root: tree.root,
+      outDir,
+      dbFile,
+      ...(deleteDataDir !== undefined ? { deleteDataDir } : {}),
+      ...(deleteResult !== undefined ? { deleteResult } : {}),
+    };
   } finally {
     store?.close();
-    if (!values.keep) tree.cleanup();
+    if (!options.keep) {
+      tree.cleanup();
+      if (isDelete) io.err(`Carpeta de la demo eliminada: ${tree.root}`);
+    }
   }
 }
 
-process.exitCode = await main();
+async function main(argv = process.argv.slice(2)): Promise<number> {
+  let values: ReturnType<typeof parseArgs>['values'];
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        root: { type: 'string' },
+        out: { type: 'string' },
+        keep: { type: 'boolean' },
+        open: { type: 'boolean' },
+        delete: { type: 'boolean' },
+        plan: { type: 'boolean' },
+        risk: { type: 'string' },
+        group: { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    }));
+  } catch (error) {
+    console.error(`Opción inválida: ${error instanceof Error ? error.message : String(error)}`);
+    return 2;
+  }
+  if (values.help) {
+    console.log(HELP);
+    return 0;
+  }
+  const risk = values.risk as string | undefined;
+  if (risk !== undefined && risk !== 'bajo' && risk !== 'medio') {
+    console.error('--risk acepta «bajo» o «medio»: lo de riesgo alto se conserva y nunca se borra.');
+    return 2;
+  }
+  const result = await runDemo({
+    ...(typeof values.root === 'string' ? { root: values.root } : {}),
+    ...(typeof values.out === 'string' ? { out: values.out } : {}),
+    ...(values.keep ? { keep: true } : {}),
+    ...(values.open ? { open: true } : {}),
+    ...(values.delete ? { delete: true } : {}),
+    ...(values.plan ? { plan: true } : {}),
+    ...(risk !== undefined ? { risk } : {}),
+    ...(typeof values.group === 'string' ? { group: values.group } : {}),
+  });
+  return result.code;
+}
+
+const isMain = process.argv[1] !== undefined && pathKey(path.resolve(process.argv[1])) === pathKey(fileURLToPath(import.meta.url));
+if (isMain) process.exitCode = await main();

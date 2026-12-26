@@ -76,7 +76,7 @@ skill/SKILL.md        skill de Claude Code                                      
 templates/            fragmento para AGENTS.md y plantilla de .criba.yml        (fase 5)
 src/delete/           comprobaciones, reservas, procesos, ejecución y diario    (fase 6)
 test/                 node:test con árboles sintéticos en carpetas temporales
-scripts/demo.ts       disco sintético e informe de ejemplo (npm run demo)
+scripts/demo.ts       disco sintético, informe y borrado de ejemplo (npm run demo)
 ```
 
 ## 1. Escaneo y fotos
@@ -347,8 +347,12 @@ solo se prueba sobre carpetas temporales.
   - Una junction creada después de la foto y fuera de la raíz de un repo o worktree no se ve hasta
     el próximo escaneo; por eso `criba delete` exige una foto de menos de 24 h.
   - `criba delete` lee el entorno y la carpeta de usuario reales, así que una demo armada bajo
-    `AppData` cuenta como embebida (para probar `delete` sobre la demo hay que armarla afuera, por
-    ejemplo en `C:\demo`) y las sesiones de agente inventadas en la demo no aplican.
+    `AppData` cuenta como embebida (para probar `criba delete` directo sobre la demo hay que
+    armarla afuera, por ejemplo en `C:\demo`) y las sesiones de agente inventadas en la demo no
+    aplican. Para probar el borrado de forma aislada y con todas las protecciones del escenario,
+    `npm run demo -- --delete` arma el disco sintético fuera de `AppData` (`C:\demo` si está
+    libre, si no `C:\criba-demo-…`), usa el entorno y las sesiones sintéticas y aísla los
+    comandos oficiales para no tocar nada fuera de esa carpeta (con `--plan` corre sin TTY).
 
 ## Zonas que requieren administrador (solo se informan)
 

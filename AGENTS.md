@@ -26,6 +26,7 @@ npm run check              # typecheck + tests: tiene que pasar antes de cada co
 npm test                   # solo los tests (node:test)
 npm run typecheck          # tsc --noEmit
 npm run demo -- --open     # disco sintético → informe de ejemplo
+npm run demo -- --delete   # disco sintético → sesión de borrado aislada (--plan sin TTY)
 node bin/criba.js <cmd>    # la CLI sin «npm link»
 ```
 

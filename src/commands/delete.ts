@@ -65,7 +65,7 @@ function printJournal(io: Io, dir: string, limit: number): void {
  * el análisis y el borrado, Ctrl+C corta como siempre. En la pregunta, Ctrl+C o el fin de la
  * entrada cuentan como «q».
  */
-const consolePrompt: Prompt = async (question) => {
+export const consolePrompt: Prompt = async (question) => {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const controller = new AbortController();
   rl.on('SIGINT', () => controller.abort());
