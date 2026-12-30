@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CandidateScope } from '../classify/types.ts';
 import { pathKey } from '../util/paths.ts';
+import { lockRenamed, type LockInfo } from './locks.ts';
 
 export type DeleteMethod = 'comando' | 'worktree' | 'carpeta' | 'archivo' | 'entradas' | 'terminar';
 
@@ -76,13 +77,19 @@ export interface Leftover {
 }
 
 /** Carpetas `.criba-borrando` que siguen en disco, según el diario y las reservas viejas. */
-export function pendingLeftovers(dataDir: string, fromLocks: ReadonlyArray<{ path: string; renamed?: string; createdAt: number }>): Leftover[] {
+export function pendingLeftovers(
+  dataDir: string,
+  fromLocks: ReadonlyArray<Pick<LockInfo, 'path' | 'renamed' | 'renamedEntries' | 'createdAt'>>,
+): Leftover[] {
   const found = new Map<string, Leftover>();
   for (const entry of readJournal(dataDir)) {
     for (const leftover of entry.leftovers ?? []) found.set(pathKey(leftover), { path: leftover, original: entry.path, since: entry.at });
   }
   for (const lock of fromLocks) {
-    if (lock.renamed) found.set(pathKey(lock.renamed), { path: lock.renamed, original: lock.path, since: new Date(lock.createdAt).toISOString() });
+    const since = new Date(lock.createdAt).toISOString();
+    for (const item of lockRenamed(lock)) {
+      found.set(pathKey(item.renamed), { path: item.renamed, original: item.original, since });
+    }
   }
   return [...found.values()].filter((item) => fs.existsSync(item.path));
 }

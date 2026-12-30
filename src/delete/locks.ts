@@ -5,14 +5,40 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isSameOrInside, normalizePath, pathKey } from '../util/paths.ts';
 
+export interface RenamedEntry {
+  /** Ruta original de la carpeta renombrada (en Temp, la entrada específica). */
+  original: string;
+  /** Ruta temporal `.criba-borrando`. */
+  renamed: string;
+}
+
 export interface LockInfo {
   pid: number;
   session: string;
   path: string;
   createdAt: number;
-  /** Nombre temporal mientras se borra (`.criba-borrando`). */
+  /** Nombre temporal mientras se borra (`.criba-borrando`) para un ítem único. */
   renamed?: string;
+  /** Nombres temporales mientras se borran entradas de carpeta (p. ej. en Temp). */
+  renamedEntries?: RenamedEntry[];
   file: string;
+}
+
+/** Carpetas `.criba-borrando` registradas en una reserva (formato simple o por entradas). */
+export function lockRenamed(lock: Pick<LockInfo, 'path' | 'renamed' | 'renamedEntries'>): RenamedEntry[] {
+  const seen = new Set<string>();
+  const list: RenamedEntry[] = [];
+  const push = (original: string, renamed: string): void => {
+    const key = pathKey(renamed);
+    if (seen.has(key)) return;
+    seen.add(key);
+    list.push({ original, renamed });
+  };
+  for (const entry of lock.renamedEntries ?? []) {
+    if (typeof entry.original === 'string' && typeof entry.renamed === 'string') push(entry.original, entry.renamed);
+  }
+  if (typeof lock.renamed === 'string') push(lock.path, lock.renamed);
+  return list;
 }
 
 export function isAlive(pid: number): boolean {
@@ -119,9 +145,44 @@ export class Locks {
     return { lock };
   }
 
-  /** Anota el nombre temporal, para terminar el borrado si la sesión se corta. */
-  markRenamed(lock: LockInfo, renamed: string): void {
-    lock.renamed = renamed;
+  /** Anota un nombre temporal, para terminar el borrado si la sesión se corta. */
+  markRenamed(lock: LockInfo, renamed: string, original = lock.path): void {
+    const normalizedRenamed = normalizePath(renamed);
+    const normalizedOriginal = normalizePath(original);
+    if (pathKey(normalizedOriginal) === pathKey(lock.path) && !lock.renamedEntries) {
+      lock.renamed = normalizedRenamed;
+    } else {
+      const entries = lockRenamed(lock);
+      const key = pathKey(normalizedRenamed);
+      if (!entries.some((entry) => pathKey(entry.renamed) === key)) {
+        entries.push({ original: normalizedOriginal, renamed: normalizedRenamed });
+      }
+      delete lock.renamed;
+      lock.renamedEntries = entries;
+    }
+    this.save(lock);
+  }
+
+  /** Quita un nombre temporal de la reserva cuando esa carpeta ya se borró por completo. */
+  unmarkRenamed(lock: LockInfo, renamed: string): void {
+    const key = pathKey(renamed);
+    let changed = false;
+    if (lock.renamed && pathKey(lock.renamed) === key) {
+      delete lock.renamed;
+      changed = true;
+    }
+    if (lock.renamedEntries) {
+      const next = lock.renamedEntries.filter((entry) => pathKey(entry.renamed) !== key);
+      if (next.length !== lock.renamedEntries.length) {
+        if (next.length > 0) lock.renamedEntries = next;
+        else delete lock.renamedEntries;
+        changed = true;
+      }
+    }
+    if (changed) this.save(lock);
+  }
+
+  private save(lock: LockInfo): void {
     const { file: _file, ...data } = lock;
     fs.writeFileSync(lock.file, JSON.stringify(data));
   }

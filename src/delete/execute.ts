@@ -92,7 +92,11 @@ export async function removeTree(dir: string, removed: RemovedLink[]): Promise<v
 }
 
 /** Renombra, quita enlaces y borra. Si falla después de renombrar, la carpeta queda como resto. */
-async function deleteFolder(target: string, onRenamed: (renamed: string) => void): Promise<ExecOutcome> {
+async function deleteFolder(
+  target: string,
+  onRenamed: (renamed: string) => void,
+  onCleaned?: (renamed: string) => void,
+): Promise<ExecOutcome> {
   const outcome: ExecOutcome = { result: 'borrado', details: [], leftovers: [], linksRemoved: [] };
   const renamed = freeName(target);
   try {
@@ -109,6 +113,7 @@ async function deleteFolder(target: string, onRenamed: (renamed: string) => void
   onRenamed(renamed);
   try {
     await removeTree(renamed, outcome.linksRemoved);
+    onCleaned?.(renamed);
   } catch (error) {
     outcome.result = 'fallo';
     outcome.leftovers.push(renamed);
@@ -190,14 +195,20 @@ async function removeWorktree(target: string, mainRoot: string, onRenamed: (rena
   return outcome;
 }
 
-async function deleteEntries(verification: Verification): Promise<ExecOutcome> {
+async function deleteEntries(
+  verification: Verification,
+  onRenamed: (renamed: string, original: string) => void,
+  onCleaned: (renamed: string) => void,
+): Promise<ExecOutcome> {
   const outcome: ExecOutcome = { result: 'borrado', details: [], leftovers: [], linksRemoved: [] };
   const ready = verification.entries.filter((entry) => entry.ok);
   let done = 0;
   let inUse = 0;
   let failed = 0;
   for (const entry of ready) {
-    const result = entry.isDir ? await deleteFolder(entry.path, () => {}) : deleteFile(entry.path);
+    const result = entry.isDir
+      ? await deleteFolder(entry.path, (renamed) => onRenamed(renamed, entry.path), onCleaned)
+      : deleteFile(entry.path);
     outcome.leftovers.push(...result.leftovers);
     outcome.linksRemoved.push(...result.linksRemoved);
     if (result.result === 'borrado') done++;
@@ -230,7 +241,8 @@ export interface ExecuteOptions {
 
 export async function executeVerified(verification: Verification, options: ExecuteOptions): Promise<ExecOutcome> {
   const candidate = verification.candidate;
-  const onRenamed = (renamed: string): void => options.locks.markRenamed(options.lock, renamed);
+  const onRenamed = (renamed: string, original = candidate.path): void => options.locks.markRenamed(options.lock, renamed, original);
+  const onCleaned = (renamed: string): void => options.locks.unmarkRenamed(options.lock, renamed);
   switch (verification.method) {
     case 'comando': {
       const command = candidate.command ?? '';
@@ -246,13 +258,13 @@ export async function executeVerified(verification: Verification, options: Execu
           };
     }
     case 'worktree':
-      return removeWorktree(candidate.path, verification.mainRoot ?? '', onRenamed);
+      return removeWorktree(candidate.path, verification.mainRoot ?? '', (renamed) => onRenamed(renamed));
     case 'carpeta':
-      return deleteFolder(candidate.path, onRenamed);
+      return deleteFolder(candidate.path, (renamed) => onRenamed(renamed), onCleaned);
     case 'archivo':
       return deleteFile(candidate.path);
     case 'entradas':
-      return deleteEntries(verification);
+      return deleteEntries(verification, onRenamed, onCleaned);
   }
 }
 

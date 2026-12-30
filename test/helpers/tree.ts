@@ -16,6 +16,7 @@ import type {
 export class TempTree {
   readonly root: string;
   private readonly denied: string[] = [];
+  private static dirSymlinkSupport: boolean | null = null;
 
   private constructor(root: string) {
     this.root = root;
@@ -57,6 +58,30 @@ export class TempTree {
     fs.mkdirSync(path.dirname(link), { recursive: true });
     execFileSync('cmd.exe', ['/d', '/c', 'mklink', '/J', link, target], { stdio: 'ignore', windowsHide: true });
     return link;
+  }
+
+  /** Symlink de carpeta (mklink /D). En Windows exige Modo desarrollador o administrador. */
+  dirSymlink(linkRelative: string, target: string): string {
+    const link = this.path(linkRelative);
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync(target, link, 'dir');
+    return link;
+  }
+
+  /** Comprueba una vez si este entorno permite crear symlinks de carpeta. */
+  static canCreateDirSymlink(): boolean {
+    if (TempTree.dirSymlinkSupport !== null) return TempTree.dirSymlinkSupport;
+    const probe = TempTree.create('criba-sym-probe-');
+    try {
+      const target = probe.dir('destino');
+      probe.dirSymlink('enlace', target);
+      TempTree.dirSymlinkSupport = true;
+    } catch {
+      TempTree.dirSymlinkSupport = false;
+    } finally {
+      probe.cleanup();
+    }
+    return TempTree.dirSymlinkSupport;
   }
 
   hardlink(existingRelative: string, newRelative: string): string {
