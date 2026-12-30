@@ -4,6 +4,21 @@ Todos los cambios relevantes de Criba quedan registrados en este archivo.
 El formato sigue la convención de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y el versionado sigue [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Mejorado
+
+- `criba delete`: registra en el archivo de reserva (`locks\*.lock`) cada entrada de carpeta de
+  `Temp` renombrada a `.criba-borrando` (y la quita al completar su borrado), de modo que un corte
+  abrupto antes de escribir `diario.jsonl` se recupere con la ruta original de cada entrada y sin
+  limpiar la reserva vieja mientras queden restos en disco.
+- `criba delete`: cuando falla el listado de procesos (`Win32_Process`), las entradas de `Temp`
+  informan específicamente que no se pudieron listar los procesos.
+- Tests de robustez en `test/delete.test.ts`: reservas de `Temp` con corte abrupto, confirmación
+  reforzada obligatoria en `OneDrive` (incluso en riesgo bajo), falla al listar procesos, symlinks
+  de carpeta (`mklink /D`), enlaces sueltos y prueba de punta a punta en una pseudo-TTY real de
+  Windows (`ConPTY`, sin nuevas dependencias).
+
 ## [0.1.0] — 2026-12-26
 
 Primera versión completa del MVP de Criba: auditoría local del disco para Windows (solo lectura
@@ -88,4 +103,5 @@ por defecto, sin red ni telemetría) y borrado con aprobación ítem por ítem.
   `windows-latest` con `actions/checkout@v7`, `actions/setup-node@v7` (Node 22), `npm ci` y
   `npm run check`.
 
+[Sin publicar]: https://github.com/valenarista/criba/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/valenarista/criba/releases/tag/v0.1.0

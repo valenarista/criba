@@ -140,7 +140,7 @@ async function checkEntry(ctx: DeleteContext, entry: string, liveLinks: Resolved
   else if (inboundLinks(entry, liveLinks).length > 0) result.reason = 'es destino de un enlace';
   else {
     const inUse = await processCheck(ctx, entry, []);
-    if (inUse) result.reason = 'la usa un proceso';
+    if (inUse) result.reason = inUse.startsWith('No se pudieron listar') ? 'no se pudieron listar los procesos' : 'la usa un proceso';
     else result.ok = true;
   }
   return result;

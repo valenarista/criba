@@ -302,9 +302,12 @@ solo se prueba sobre carpetas temporales.
     - está en OneDrive.
   - Si pasaron más de 2 minutos desde las comprobaciones, se repiten antes de ejecutar.
 - **Ejecución:**
-  1. **Reserva:** `locks\<hash>.lock` creado en exclusiva, con pid, sesión y ruta. Después de
-     crearla se vuelve a mirar: si otra reserva viva que se superpone es más vieja, se cede. Las
-     de procesos que ya no existen se limpian al empezar.
+  1. **Reserva:** `locks\<hash>.lock` creado en exclusiva, con pid, sesión y ruta. Al renombrar
+     una carpeta a `.criba-borrando` (también cada entrada de carpeta en `Temp`) se registra ese
+     nombre temporal en la reserva y se quita al terminar de borrarla, para poder recuperarla si
+     la sesión se corta antes de escribir el diario. Después de crearla se vuelve a mirar: si otra
+     reserva viva que se superpone es más vieja, se cede. Las de procesos que ya no existen se
+     limpian al empezar (salvo mientras sigan en disco carpetas `.criba-borrando` que registren).
   2. **Método:**
      - **Comando oficial** de la regla: corre tal cual (cmd o PowerShell); se mide el espacio
        antes y después.
@@ -320,8 +323,9 @@ solo se prueba sobre carpetas temporales.
        2. Quitar cada enlace interno, solo el enlace.
        3. `fs.rm` recursivo.
      - **Archivo:** `fs.rm` del archivo.
-     - **Temp** (entradas viejas): cada entrada por separado, con las mismas comprobaciones. Las
-       que están en uso o cambiaron se saltean y el ítem queda como «parcial».
+     - **Temp** (entradas viejas): cada entrada por separado, con las mismas comprobaciones y
+       registrando cada carpeta renombrada en la reserva. Las que están en uso o cambiaron se
+       saltean y el ítem queda como «parcial».
   3. **Si falla a mitad**, la carpeta queda como `.criba-borrando` (no se devuelve a su nombre:
      sería un `node_modules` roto con el nombre de siempre) y el próximo `criba delete` ofrece
      terminarla.

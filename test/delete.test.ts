@@ -12,13 +12,17 @@ import type { Analysis, Candidate, GroupSummary } from '../src/classify/types.ts
 import { main } from '../src/cli.ts';
 import { memoryIo } from '../src/cli/io.ts';
 import { freshnessError, NOT_INTERACTIVE } from '../src/commands/delete.ts';
+import { executeVerified } from '../src/delete/execute.ts';
 import { readJournal } from '../src/delete/journal.ts';
-import { Locks } from '../src/delete/locks.ts';
+import { lockRenamed, Locks } from '../src/delete/locks.ts';
+import { removeLink } from '../src/delete/measure.ts';
 import { mentionsPath, processesUsing } from '../src/delete/processes.ts';
 import { runDeleteSession, selectCandidates, type DeleteSessionOptions, type Prompt } from '../src/delete/session.ts';
+import { verifyCandidate } from '../src/delete/verify.ts';
 import { takeSnapshot } from '../src/scan/snapshot.ts';
 import { Store, type SnapshotRow } from '../src/store/db.ts';
 import { pathKey } from '../src/util/paths.ts';
+import { runInPseudoTty } from './helpers/pty.ts';
 import { TempTree } from './helpers/tree.ts';
 
 const MiB = 1024 ** 2;
@@ -462,5 +466,364 @@ describe('criba delete: piezas', () => {
     const snapshot = { id: 7, root: 'C:\\', startedAt: 0, finishedAt: Date.now() - 25 * 3_600_000 } as SnapshotRow;
     assert.match(freshnessError(snapshot) ?? '', /menos de 24 h.*criba scan C:\\/s);
     assert.equal(freshnessError({ ...snapshot, finishedAt: Date.now() - 3_600_000 }), null);
+  });
+});
+
+describe('criba delete: robustez (Temp, OneDrive, procesos, symlinks y pseudo-TTY)', () => {
+  const trees: TempTree[] = [];
+  const stores: Store[] = [];
+  const trackTree = (tree: TempTree): TempTree => {
+    trees.push(tree);
+    return tree;
+  };
+  const trackStore = (store: Store): Store => {
+    stores.push(store);
+    return store;
+  };
+
+  after(() => {
+    for (const store of stores) store.close();
+    for (const tree of trees) tree.cleanup();
+  });
+
+  async function makeEnv(setup: (tree: TempTree, old: Date) => void) {
+    const tree = trackTree(TempTree.create('criba-del-rob-'));
+    const old = new Date(Date.now() - 60 * DAY);
+    setup(tree, old);
+    const dataDir = tree.path('datos');
+    const store = trackStore(Store.open(tree.path('datos', 'criba.db')));
+    const { snapshot } = await takeSnapshot(store, { root: tree.root, minDirBytes: MiB, minFileBytes: 100 * MiB, knownChildren: [] });
+    const home = tree.dir('home');
+    const run = (candidates: Candidate[], extra: Partial<DeleteSessionOptions> = {}) => {
+      const io = memoryIo();
+      const analysis: Analysis = {
+        id: 1,
+        snapshotId: snapshot.id,
+        root: snapshot.root,
+        createdAt: Date.now(),
+        groups: [systemGroup],
+        candidates,
+        warnings: [],
+        stats: { references: 0, filesRead: 0, skippedCloud: 0, repos: 0, durationMs: 0 },
+      };
+      const promise = runDeleteSession({
+        store,
+        snapshot,
+        analysis,
+        io,
+        dataDir,
+        plan: false,
+        home,
+        env: { USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData', 'Local'), APPDATA: path.join(home, 'AppData', 'Roaming'), OneDrive: '', OneDriveConsumer: '', OneDriveCommercial: '' },
+        listProcesses: async () => [],
+        agentActivity: async () => [],
+        ...extra,
+      });
+      return { io, run: promise, text: () => io.stdout.join('\n') };
+    };
+    return { tree, store, snapshot, dataDir, home, old, run };
+  }
+
+  it('Temp registra los renombrados en la reserva y recupera restos si la sesión se corta antes del diario', async () => {
+    const user = os.userInfo().username;
+    const env = await makeEnv((tree, old) => {
+      tree.file('temp\\viejo-a\\bloqueado.txt', 'a');
+      tree.file('temp\\viejo-b\\ok.txt', 'b');
+      tree.file('temp\\corte-a.criba-borrando\\x.txt', 'x');
+      tree.file('temp\\corte-b.criba-borrando\\y.txt', 'y');
+      tree.age('temp', old);
+    });
+    const { tree, store, snapshot, dataDir, home, run } = env;
+    const tempDir = tree.path('temp');
+    const blocked = tree.path('temp', 'viejo-a', 'bloqueado.txt');
+    execFileSync('icacls', [blocked, '/deny', `${user}:(D)`], { stdio: 'ignore', windowsHide: true });
+
+    const locks = new Locks(dataDir, 'sesion-temp');
+    const acquired = locks.acquire(tempDir);
+    assert.ok('lock' in acquired);
+    try {
+      const tempCandidate = candidate('c10000001', tempDir, {
+        scope: 'old-entries',
+        entries: [tree.path('temp', 'viejo-a'), tree.path('temp', 'viejo-b')],
+        activityMatters: false,
+      });
+      const verification = await verifyCandidate(
+        {
+          store,
+          snapshot,
+          analysis: { id: 1, snapshotId: snapshot.id, root: snapshot.root, createdAt: Date.now(), groups: [systemGroup], candidates: [tempCandidate], warnings: [], stats: { references: 0, filesRead: 0, skippedCloud: 0, repos: 0, durationMs: 0 } },
+          dataDir,
+          env: { USERPROFILE: home, OneDrive: '', OneDriveConsumer: '', OneDriveCommercial: '' },
+          home,
+          now: Date.now,
+          locks,
+          protectedList: [],
+          snapshotLinks: [],
+          processes: async () => [],
+          agentActivity: async () => [],
+          recentMs: 7 * DAY,
+        },
+        tempCandidate,
+      );
+      const outcome = await executeVerified(verification, {
+        locks,
+        lock: acquired.lock,
+        runCommand: async () => ({ code: 0, output: '' }),
+        commandCwd: home,
+      });
+      assert.equal(outcome.result, 'parcial');
+      assert.equal(fs.existsSync(tree.path('temp', 'viejo-b')), false, 'la entrada sana se borró');
+      const leftoverA = tree.path('temp', 'viejo-a.criba-borrando');
+      assert.equal(fs.existsSync(leftoverA), true);
+
+      // En disco, la reserva conserva solo el resto pendiente con su ruta original exacta (viejo-b ya se quitó).
+      const onDisk = locks.list().find((item) => item.file === acquired.lock.file);
+      assert.ok(onDisk, 'la reserva sigue en disco');
+      assert.deepEqual(lockRenamed(onDisk), [{ original: tree.path('temp', 'viejo-a'), renamed: leftoverA }]);
+    } finally {
+      locks.release(acquired.lock);
+      const leftoverBlocked = tree.path('temp', 'viejo-a.criba-borrando', 'bloqueado.txt');
+      if (fs.existsSync(leftoverBlocked)) {
+        execFileSync('icacls', [leftoverBlocked, '/remove:d', user], { stdio: 'ignore', windowsHide: true });
+      }
+      fs.rmSync(tree.path('temp', 'viejo-a.criba-borrando'), { recursive: true, force: true });
+    }
+
+    // Simula un corte abrupto antes de escribir diario.jsonl: solo queda una reserva vieja con dos restos.
+    const locksDir = path.join(dataDir, 'locks');
+    fs.mkdirSync(locksDir, { recursive: true });
+    const corteA = tree.path('temp', 'corte-a.criba-borrando');
+    const corteB = tree.path('temp', 'corte-b.criba-borrando');
+    fs.writeFileSync(
+      path.join(locksDir, 'corte-temp.lock'),
+      JSON.stringify({
+        pid: 999_999,
+        session: 'muerta',
+        path: tempDir,
+        createdAt: Date.now() - 60_000,
+        renamedEntries: [
+          { original: tree.path('temp', 'corte-a'), renamed: corteA },
+          { original: tree.path('temp', 'corte-b'), renamed: corteB },
+        ],
+      }),
+    );
+
+    // Primera recuperación: termina corte-a y posterga corte-b → la reserva vieja sigue mientras quede corte-b.
+    const first = run([], { prompt: scripted(['s', 'n']) });
+    await first.run;
+    assert.match(first.text(), /Era .*temp\\corte-a/);
+    assert.match(first.text(), /Era .*temp\\corte-b/);
+    assert.equal(fs.existsSync(corteA), false);
+    assert.equal(fs.existsSync(corteB), true);
+    assert.equal(fs.existsSync(path.join(locksDir, 'corte-temp.lock')), true, 'no quita la reserva mientras queden restos');
+
+    // Segunda recuperación: termina corte-b → ahora sí limpia la reserva vieja.
+    const second = run([], { prompt: scripted(['s']) });
+    await second.run;
+    assert.equal(fs.existsSync(corteB), false);
+    assert.deepEqual(fs.readdirSync(locksDir), [], 'se limpia la reserva al terminar el último resto');
+
+    // Compatibilidad con el formato previo de reserva única (`renamed`).
+    assert.deepEqual(lockRenamed({ path: 'C:\\a', renamed: 'C:\\a.criba-borrando' }), [
+      { original: 'C:\\a', renamed: 'C:\\a.criba-borrando' },
+    ]);
+  });
+
+  it('OneDrive exige confirmación reforzada incluso en riesgo bajo', async () => {
+    const { tree, dataDir, home, run } = await makeEnv((t, old) => {
+      t.file('nube-uno\\cache\\a.bin', 2048);
+      t.file('nube-dos\\cache\\b.bin', 2048);
+      t.file('nube-tres\\cache\\c.bin', 2048);
+      t.age('', old);
+    });
+    const env = {
+      USERPROFILE: home,
+      LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+      APPDATA: path.join(home, 'AppData', 'Roaming'),
+      OneDrive: tree.path('nube-uno'),
+      OneDriveConsumer: tree.path('nube-dos'),
+      OneDriveCommercial: tree.path('nube-tres'),
+    };
+    const items = [
+      candidate('c10000010', tree.path('nube-uno', 'cache'), { risk: 'bajo' }),
+      candidate('c10000011', tree.path('nube-dos', 'cache'), { risk: 'bajo' }),
+      candidate('c10000012', tree.path('nube-tres', 'cache'), { risk: 'bajo' }),
+    ];
+
+    const plan = run(items, { plan: true, env });
+    const planRes = await plan.run;
+    assert.deepEqual(planRes.items.map((item) => item.confirmation), ['reforzada', 'reforzada', 'reforzada'], plan.text());
+    assert.match(plan.text(), /Está en OneDrive: borrarlo también lo borra de la nube/);
+
+    const wrong = run([items[0] as Candidate], { env, prompt: scripted(['s', 'otro-nombre']) });
+    assert.equal((await wrong.run).items[0]?.result, 'salteado');
+    assert.match(wrong.text(), /No coincide: no se borra/);
+    assert.equal(fs.existsSync(tree.path('nube-uno', 'cache', 'a.bin')), true);
+
+    const right = run([items[0] as Candidate], { env, prompt: scripted(['s', 'cache']) });
+    assert.equal((await right.run).items[0]?.result, 'borrado', right.text());
+    assert.equal(fs.existsSync(tree.path('nube-uno', 'cache')), false);
+    assert.equal(readJournal(dataDir).at(-1)?.confirmation, 'reforzada');
+  });
+
+  it('si falla el listado de procesos bloquea carpetas normales y entradas de Temp', async () => {
+    const { tree, run } = await makeEnv((t, old) => {
+      t.file('carpeta\\a.bin', 2048);
+      t.file('temp\\viejo\\b.tmp', 2048);
+      t.age('', old);
+    });
+    const failing = async () => {
+      throw new Error('WMI no disponible');
+    };
+    const folder = candidate('c10000020', tree.path('carpeta'));
+    const temp = candidate('c10000021', tree.path('temp'), {
+      scope: 'old-entries',
+      entries: [tree.path('temp', 'viejo')],
+      activityMatters: false,
+    });
+    const session = run([folder, temp], { listProcesses: failing, prompt: scripted(['s', 's']) });
+    const result = await session.run;
+    assert.deepEqual(result.items.map((item) => item.result), ['bloqueado', 'bloqueado'], session.text());
+    assert.match(session.text(), /No se pudieron listar los procesos \(WMI no disponible\)/);
+    assert.match(session.text(), /no se pudieron listar los procesos/);
+    assert.equal(fs.existsSync(tree.path('carpeta', 'a.bin')), true);
+    assert.equal(fs.existsSync(tree.path('temp', 'viejo', 'b.tmp')), true);
+  });
+
+  it('un candidato convertido en enlace se bloquea y removeLink respalda con rmdirSync', async () => {
+    const { tree, run } = await makeEnv((t, old) => {
+      t.file('destino\\valioso.txt', 'no tocar');
+      t.junction('candidato-enlace', t.path('destino'));
+      t.dir('carpeta-vacia');
+      t.age('destino', old);
+    });
+    const session = run([candidate('c10000030', tree.path('candidato-enlace'))], { prompt: scripted(['s']) });
+    const result = await session.run;
+    assert.equal(result.items[0]?.result, 'bloqueado', session.text());
+    assert.match(session.text(), /La ruta ahora es un enlace: Criba no borra enlaces sueltos/);
+    assert.equal(fs.existsSync(tree.path('candidato-enlace')), true);
+    assert.equal(fs.readFileSync(tree.path('destino', 'valioso.txt'), 'utf8'), 'no tocar');
+
+    // En Windows, unlinkSync sobre una carpeta o symlink de carpeta falla con EPERM y cae a rmdirSync.
+    removeLink(tree.path('carpeta-vacia'));
+    assert.equal(fs.existsSync(tree.path('carpeta-vacia')), false);
+  });
+
+  it('symlinks de carpeta (mklink /D): quita internos sin tocar el destino y bloquea entrantes o sueltos', async (t) => {
+    if (!TempTree.canCreateDirSymlink()) {
+      if (process.env.CI) assert.fail('En CI (windows-latest) deben poder crearse symlinks de carpeta.');
+      t.skip('Windows exige Modo desarrollador o administrador para crear symlinks de carpeta (en CI corre completo).');
+      return;
+    }
+    const { tree, dataDir, run } = await makeEnv((tr, old) => {
+      tr.file('destino-sym\\importante.txt', 'intacto');
+      tr.file('con-symlinks\\basura.bin', 2048);
+      tr.dirSymlink('con-symlinks\\link-abs', tr.path('destino-sym'));
+      tr.dirSymlink('con-symlinks\\link-rel', '..\\destino-sym');
+      tr.file('protegido-sym\\dep.js', 'x');
+      tr.dirSymlink('afuera\\apunta', tr.path('protegido-sym'));
+      tr.dirSymlink('candidato-sym', tr.path('destino-sym'));
+      tr.age('destino-sym', old);
+      tr.age('con-symlinks', old);
+      tr.age('protegido-sym', old);
+    });
+
+    const del = run([candidate('c10000040', tree.path('con-symlinks'))], { prompt: scripted(['s']) });
+    const delRes = await del.run;
+    assert.equal(delRes.items[0]?.result, 'borrado', del.text());
+    assert.equal(fs.existsSync(tree.path('con-symlinks')), false);
+    assert.equal(fs.readFileSync(tree.path('destino-sym', 'importante.txt'), 'utf8'), 'intacto');
+    const last = readJournal(dataDir).at(-1);
+    assert.equal(last?.linksRemoved.length, 2, 'anota los dos symlinks de carpeta quitados');
+
+    const blocked = run(
+      [candidate('c10000041', tree.path('protegido-sym')), candidate('c10000042', tree.path('candidato-sym'))],
+      { prompt: scripted(['s', 's']) },
+    );
+    const blockedRes = await blocked.run;
+    assert.deepEqual(blockedRes.items.map((item) => item.result), ['bloqueado', 'bloqueado'], blocked.text());
+    assert.match(blocked.text(), /Es destino de .*afuera\\apunta/);
+    assert.match(blocked.text(), /La ruta ahora es un enlace/);
+    assert.equal(fs.existsSync(tree.path('protegido-sym', 'dep.js')), true);
+    assert.equal(fs.readFileSync(tree.path('destino-sym', 'importante.txt'), 'utf8'), 'intacto');
+  });
+
+  it('pseudo-TTY real (ConPTY): criba delete interactivo con s, Enter, confirmación reforzada y q', async () => {
+    const tree = trackTree(TempTree.create('criba-del-pty-'));
+    const old = new Date(Date.now() - 60 * DAY);
+    tree.gitDate = old.toISOString();
+    const makeRepo = (name: string, withLock: boolean, bytes: number): void => {
+      const rel = `repos\\${name}`;
+      tree.file(`${rel}\\package.json`, `{"name":"${name}"}\n`);
+      if (withLock) tree.file(`${rel}\\package-lock.json`, '{}\n');
+      tree.file(`${rel}\\.gitignore`, 'node_modules/\n');
+      tree.file(`${rel}\\src\\index.js`, 'export default 1;\n');
+      tree.git(rel, 'init', '-q');
+      tree.git(rel, 'add', '-A');
+      tree.git(rel, 'commit', '-q', '-m', 'inicial');
+      tree.file(`${rel}\\node_modules\\dep\\bundle.bin`, bytes);
+      tree.age(rel, old);
+    };
+    // Orden determinista: bajo riesgo primero (uno 7 MiB, dos 6 MiB), luego medio sin lockfile (tres 7 MiB, cuatro 6 MiB).
+    makeRepo('uno', true, 7 * MiB);
+    makeRepo('dos', true, 6 * MiB);
+    makeRepo('tres', false, 7 * MiB);
+    makeRepo('cuatro', false, 6 * MiB);
+
+    const dataDir = tree.path('datos');
+    const dbFile = path.join(dataDir, 'criba.db');
+    const store = Store.open(dbFile);
+    try {
+      await takeSnapshot(store, { root: tree.root, minDirBytes: MiB, minFileBytes: 100 * MiB, knownChildren: [] });
+    } finally {
+      store.close();
+    }
+
+    const fakeHome = tree.dir('home');
+    const cliEntry = path.resolve(import.meta.dirname, '..', 'bin', 'criba.js');
+    const pty = await runInPseudoTty({
+      file: process.execPath,
+      args: [cliEntry, 'delete', '--db', dbFile],
+      cwd: path.resolve(import.meta.dirname, '..'),
+      env: {
+        ...process.env,
+        CRIBA_HOME: dataDir,
+        USERPROFILE: fakeHome,
+        LOCALAPPDATA: path.join(fakeHome, 'AppData', 'Local'),
+        APPDATA: path.join(fakeHome, 'AppData', 'Roaming'),
+        OneDrive: '',
+        OneDriveConsumer: '',
+        OneDriveCommercial: '',
+      },
+      steps: [
+        { waitFor: '¿Borrar? [s/N/q]', send: 's\r' },
+        { waitFor: '¿Borrar? [s/N/q]', send: '\r' },
+        { waitFor: '¿Borrar? [s/N/q]', send: 's\r' },
+        { waitFor: 'escribí el nombre', send: 'node_modules\r' },
+        { waitFor: '¿Borrar? [s/N/q]', send: 'q\r' },
+      ],
+      timeoutMs: 45_000,
+    });
+
+    assert.equal(pty.code, 0, pty.output);
+    assert.equal(pty.matchedSteps, 5, pty.output);
+    assert.doesNotMatch(pty.output, /solo corre en una terminal interactiva/);
+    assert.match(pty.output, /Resumen: 2 borrados, 2 salteados \(terminaste antes\)/);
+
+    assert.equal(fs.existsSync(tree.path('repos', 'uno', 'node_modules')), false);
+    assert.equal(fs.existsSync(tree.path('repos', 'dos', 'node_modules')), true);
+    assert.equal(fs.existsSync(tree.path('repos', 'tres', 'node_modules')), false);
+    assert.equal(fs.existsSync(tree.path('repos', 'cuatro', 'node_modules')), true);
+
+    const journal = readJournal(dataDir);
+    assert.deepEqual(
+      journal.map((entry) => ({ result: entry.result, confirmation: entry.confirmation })),
+      [
+        { result: 'borrado', confirmation: 'simple' },
+        { result: 'salteado', confirmation: null },
+        { result: 'borrado', confirmation: 'reforzada' },
+      ],
+    );
+    assert.deepEqual(fs.readdirSync(path.join(dataDir, 'locks')), [], 'sin reservas colgadas tras salir con q');
   });
 });

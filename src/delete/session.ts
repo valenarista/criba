@@ -15,7 +15,7 @@ import { pathKey } from '../util/paths.ts';
 import { executeVerified, finishLeftover, RENAME_SUFFIX, runShellCommand, type CommandRunner, type ExecOutcome } from './execute.ts';
 import { guardReason, protectedPaths } from './guard.ts';
 import { appendJournal, journalFile, pendingLeftovers, type DeleteResult, type JournalEntry } from './journal.ts';
-import { Locks } from './locks.ts';
+import { lockRenamed, Locks } from './locks.ts';
 import { measureDir, resolveLink } from './measure.ts';
 import { listProcesses, type ProcessInfo } from './processes.ts';
 import { ago, expectedFreed, verifyCandidate, type DeleteContext, type Verification } from './verify.ts';
@@ -273,7 +273,7 @@ export async function runDeleteSession(options: DeleteSessionOptions): Promise<D
     }
   } else {
     for (const lock of stale) {
-      if (lock.renamed && fs.existsSync(lock.renamed)) continue;
+      if (lockRenamed(lock).some((item) => fs.existsSync(item.renamed))) continue;
       locks.remove(lock);
       io.out(`Se quitó una reserva vieja de ${lock.path} (el proceso ${lock.pid} ya no existe).`);
     }
@@ -305,7 +305,11 @@ export async function runDeleteSession(options: DeleteSessionOptions): Promise<D
         outcome = await finishLeftover(leftover.path);
       } finally {
         locks.release(acquired.lock);
-        for (const lock of stale) if (lock.renamed && pathKey(lock.renamed) === pathKey(leftover.path)) locks.remove(lock);
+        for (const lock of stale) {
+          if (lockRenamed(lock).some((item) => pathKey(item.renamed) === pathKey(leftover.path))) {
+            if (!lockRenamed(lock).some((item) => fs.existsSync(item.renamed))) locks.remove(lock);
+          }
+        }
       }
       const freeAfter = await freeSpace(leftover.path);
       io.out(`  ${RESULT_TEXT[outcome.result]}${outcome.details.length ? `: ${outcome.details.join(' ')}` : '.'}`);
